@@ -16,17 +16,18 @@
 <body><div class="app">
 <header><div><div class="brand">我的车</div><div class="sub">2024 BYD Tang · 3D模型适配测试</div></div><div class="status" id="status">正在初始化 3D 引擎…</div></header>
 <div class="modeltag">当前资源：2024 BYD Tang（新模型）</div><div id="stage"></div>
-<div class="hint">单指拖动旋转 · 双指缩放 · 右后方默认视角</div><div id="notice">模型加载后可测试灯光；车门与车窗因模型未独立拆分暂不可操作</div><div id="errorbox"></div>
+<div class="hint">单指拖动旋转 · 双指缩放 · 右后方默认视角</div><div id="notice">灯光 / 车门 / 车窗 / 尾门 / 前机舱均可操作；挡位与动态为界面模拟</div><div id="errorbox"></div>
 <section class="panel left-panel"><div class="panel-title">灯光控制</div>
 <div class="light-row"><span>大灯</span><button id="light">关闭</button></div>
 <div class="light-row"><span>刹车灯</span><button id="brake">关闭</button></div>
 <div class="light-row"><span>左转向灯</span><button id="leftSignal">关闭</button></div>
 <div class="light-row"><span>右转向灯</span><button id="rightSignal">关闭</button></div>
 <div class="light-row"><span>双闪</span><button id="hazard">关闭</button></div></section>
-<section class="panel right-panel"><div class="panel-title">车门控制</div><div class="control-row">
-<button disabled>左前门</button><button disabled>右前门</button><button disabled>左后门</button><button disabled>右后门</button></div>
-<div class="panel-title" style="margin-top:14px">车窗控制</div><div class="control-row"><button disabled>左前窗</button><button disabled>右前窗</button><button disabled>左后窗</button><button disabled>右后窗</button></div>
-<div style="font-size:10px;color:#aab8c6;margin-top:9px;line-height:1.45">待模型几何拆分后启用，避免出现按钮可点但车身不动。</div></section>
+<section class="panel right-panel"><div class="panel-title">车门</div><div class="control-row">
+<button data-door="doorLF">左前门</button><button data-door="doorRF">右前门</button><button data-door="doorLR">左后门</button><button data-door="doorRR">右后门</button></div>
+<div class="panel-title" style="margin-top:12px">车窗</div><div class="control-row"><button data-win="winLF">左前窗</button><button data-win="winRF">右前窗</button><button data-win="winLR">左后窗</button><button data-win="winRR">右后窗</button></div>
+<div class="panel-title" style="margin-top:12px">尾门 / 前机舱</div><div class="control-row"><button data-door="tailgate">后备箱</button><button data-door="hood">前机舱</button></div>
+<div style="font-size:10px;color:#aab8c6;margin-top:9px;line-height:1.45">按模型几何切分生成铰链，点击开/关。</div></section>
 <section class="bottom-panel"><div class="bottom-group"><span class="bottom-label">视角</span><button class="active tiny" data-view="rightRear">右后</button><button class="tiny" data-view="rear">正后</button><button class="tiny" data-view="rightSide">右侧</button></div><div class="bottom-group"><span class="bottom-label">挡位</span><button class="drive" data-gear="P">P</button><button class="drive" data-gear="R">R</button><button class="drive" data-gear="N">N</button><button class="drive active" data-gear="D">D</button></div><div class="bottom-group"><span class="bottom-label">动态</span><button id="motion" class="tiny">关闭</button></div><button id="reset" class="tiny">复位</button></section>
 </div>
 <script>
@@ -124,18 +125,128 @@ status.textContent='正在下载并解析唐模型…';loader.load('./2024_byd_t
 ];
  for(const [name,label] of signalTargets){const target=car.getObjectByName(name);if(target){indicatorCount+=splitSignalMesh(target,label);}else{console.warn('未找到转向灯网格：',name);}}
 
+ try{buildMovableParts(car,scale);}catch(err2){console.warn('车身可动件切分失败',err2);}
  status.textContent='唐模型加载成功 · '+(car.children.length)+' 组部件';document.getElementById('errorbox').style.display='none';document.getElementById('notice').textContent='右后视角已就位；开启大灯后，左右前照灯向车头前方及地面投射光束。转向灯覆盖后视镜与尾灯带（主灯条+饰条+端头）。挡位/动态为界面模拟。';
 },p=>{if(p.total>0)status.textContent='车模下载中 '+Math.min(99,Math.floor(p.loaded/p.total*100))+'%';else status.textContent='正在下载车模…';},e=>{console.error(e);window.__show3DError('GLB 加载失败：'+(e&&e.message||'网络或模型解析错误')+'；请求地址：'+new URL('./2024_byd_tang.glb',location.href).href)});
+
+/* ================= 车身可动件：几何切分 + 铰链旋转 / 车窗升降 ================= */
+const GLASS_NAMES=new Set(['Window_gls_windows_0','black_glasses_windows_0']);
+const DOOR_DEFS=[
+ {key:'doorLF',box:{x:[0.44,9],y:[0.228,1.055],z:[-0.135,0.605]},pivot:[0.60,0,0.605],axis:'y',angle:-1.24},
+ {key:'doorRF',box:{x:[-9,-0.44],y:[0.228,1.055],z:[-0.135,0.605]},pivot:[-0.60,0,0.605],axis:'y',angle:1.24},
+ {key:'doorLR',box:{x:[0.44,9],y:[0.228,1.055],z:[-0.800,-0.135]},pivot:[0.60,0,-0.135],axis:'y',angle:-1.24},
+ {key:'doorRR',box:{x:[-9,-0.44],y:[0.228,1.055],z:[-0.800,-0.135]},pivot:[-0.60,0,-0.135],axis:'y',angle:1.24},
+ {key:'tailgate',box:{x:[-0.575,0.575],y:[0.55,1.045],z:[-9,-1.29]},pivot:[0,1.035,-1.29],axis:'x',angle:0.95},
+ {key:'hood',box:{x:[-0.555,0.555],y:[0.695,0.97],z:[0.925,9]},pivot:[0,0.90,0.93],axis:'x',angle:-0.72}
+];
+const WIN_DEFS=[
+ {key:'winLF',owner:'doorLF',box:{x:[0.42,9],y:[0.735,1.10],z:[-0.105,0.585]}},
+ {key:'winRF',owner:'doorRF',box:{x:[-9,-0.42],y:[0.735,1.10],z:[-0.105,0.585]}},
+ {key:'winLR',owner:'doorLR',box:{x:[0.42,9],y:[0.735,1.10],z:[-0.775,-0.162]}},
+ {key:'winRR',owner:'doorRR',box:{x:[-9,-0.42],y:[0.735,1.10],z:[-0.775,-0.162]}}
+];
+const partState={},winState={};
+let unitU=1/53.4;
+const inBoxF=(p,b)=>p.x>=b.x[0]&&p.x<=b.x[1]&&p.y>=b.y[0]&&p.y<=b.y[1]&&p.z>=b.z[0]&&p.z<=b.z[1];
+function buildGeo(src,idx){
+ const geo=new THREE.BufferGeometry();
+ for(const name in src.attributes){
+  const a=src.getAttribute(name);if(!a)continue;
+  const is=a.itemSize,n=idx.length;
+  const Ctor=(a.array&&a.array.constructor)?a.array.constructor:Float32Array;
+  const arr=new Ctor(n*is);
+  if(a.isInterleavedBufferAttribute){
+   for(let j=0;j<n;j++){const vi=idx[j],o=j*is;
+    arr[o]=a.getX(vi);if(is>1)arr[o+1]=a.getY(vi);if(is>2)arr[o+2]=a.getZ(vi);if(is>3)arr[o+3]=a.getW(vi);}
+  }else{
+   for(let j=0;j<n;j++){const o=j*is,base=idx[j]*is;for(let k=0;k<is;k++)arr[o+k]=a.array[base+k];}
+  }
+  geo.setAttribute(name,new THREE.BufferAttribute(arr,is,a.normalized));
+ }
+ geo.computeBoundingSphere();return geo;
+}
+function buildMovableParts(car,scale){
+ unitU=1/scale;car.updateMatrixWorld(true);
+ const invCar=new THREE.Matrix4().copy(car.matrixWorld).invert();
+ const meshes=[];car.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.getAttribute('position'))meshes.push(o);});
+ const p=new THREE.Vector3();const jobs=new Map();
+ for(const mesh of meshes){
+  const geo=mesh.geometry;const src=geo.index?geo.toNonIndexed():geo;
+  const pos=src.getAttribute('position');if(!pos)continue;
+  const isGlass=GLASS_NAMES.has(mesh.name);const bucket={};let hit=0;
+  for(let i=0;i<pos.count;i+=3){
+   p.set((pos.getX(i)+pos.getX(i+1)+pos.getX(i+2))/3,(pos.getY(i)+pos.getY(i+1)+pos.getY(i+2))/3,(pos.getZ(i)+pos.getZ(i+1)+pos.getZ(i+2))/3);
+   mesh.localToWorld(p);
+   let key=null;
+   if(isGlass){for(const w of WIN_DEFS){if(inBoxF(p,w.box)){key=w.key;break;}}}
+   if(!key){for(const d of DOOR_DEFS){if(inBoxF(p,d.box)){key=d.key;break;}}}
+   if(key){if(!bucket[key])bucket[key]=[];bucket[key].push(i,i+1,i+2);hit++;}
+  }
+  if(hit)jobs.set(mesh,{src,pos,bucket});
+ }
+ for(const d of DOOR_DEFS){
+  const pivot=new THREE.Group();pivot.position.set(d.pivot[0]*unitU,d.pivot[1]*unitU,d.pivot[2]*unitU);car.add(pivot);
+  const holder=new THREE.Group();holder.position.set(-d.pivot[0]*unitU,-d.pivot[1]*unitU,-d.pivot[2]*unitU);pivot.add(holder);
+  partState[d.key]={pivot,holder,axis:d.axis,angle:d.angle,cur:0,open:false};
+ }
+ for(const w of WIN_DEFS){
+  const d=DOOR_DEFS.find(x=>x.key===w.owner);const owner=partState[w.owner];if(!d||!owner)continue;
+  const off=new THREE.Group();off.position.set(-d.pivot[0]*unitU,-d.pivot[1]*unitU,-d.pivot[2]*unitU);
+  owner.pivot.add(off);winState[w.key]={off,baseY:-d.pivot[1]*unitU,cur:0,open:false};
+ }
+ const M=new THREE.Matrix4();
+ for(const [mesh,info] of jobs){
+  M.multiplyMatrices(invCar,mesh.matrixWorld);
+  const {src,pos,bucket}=info;
+  const mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];
+  const mat=mats[0]||new THREE.MeshStandardMaterial({color:0x8a8f96});
+  const removed=new Set();
+  for(const key in bucket){
+   const idx=bucket[key];
+   for(const i of idx){removed.add(i);removed.add(i+1);removed.add(i+2);}
+   const g=buildGeo(src,idx);g.applyMatrix4(M);
+   const nm=new THREE.Mesh(g,mat);nm.name=mesh.name+'__'+key;
+   const target=partState[key]?partState[key].holder:(winState[key]?winState[key].off:null);
+   if(target)target.add(nm);
+  }
+  const rest=[];for(let i=0;i<pos.count;i++){if(!removed.has(i))rest.push(i);}
+  if(rest.length){mesh.geometry=buildGeo(src,rest);}
+  else{mesh.geometry=new THREE.BufferGeometry();mesh.visible=false;}
+ }
+ // 切分后板件变为薄壳，统一双面渲染，避免从内侧看穿成空洞
+ const seen=new Set();
+ const fix=o=>{if(o.isMesh&&o.material&&!seen.has(o.material)){seen.add(o.material);o.material.side=THREE.DoubleSide;o.material.needsUpdate=true;}};
+ for(const k in partState)partState[k].holder.traverse(fix);
+ for(const k in winState)winState[k].off.traverse(fix);
+}
+function setDoor(key,open){
+ const s=partState[key];if(!s)return false;s.open=!!open;
+ const btn=document.querySelector('[data-door="'+key+'"]');if(btn)btn.classList.toggle('active',s.open);
+ return true;
+}
+function setWindow(key,open){
+ const s=winState[key];if(!s)return false;s.open=!!open;
+ const btn=document.querySelector('[data-win="'+key+'"]');if(btn)btn.classList.toggle('active',s.open);
+ return true;
+}
+function closeAllParts(){for(const k in partState)setDoor(k,false);for(const k in winState)setWindow(k,false);}
+function tickParts(){
+ for(const k in partState){const s=partState[k];const tgt=s.open?s.angle:0;s.cur+=(tgt-s.cur)*0.16;if(Math.abs(tgt-s.cur)<1e-4)s.cur=tgt;s.pivot.rotation[s.axis]=s.cur;}
+ for(const k in winState){const s=winState[k];const tgt=s.open?-0.40:0;s.cur+=(tgt-s.cur)*0.18;if(Math.abs(tgt-s.cur)<1e-4)s.cur=tgt;s.off.position.y=s.baseY+s.cur*unitU;}
+}
+document.querySelectorAll('[data-door]').forEach(b=>b.addEventListener('click',()=>{const s=partState[b.dataset.door];if(s)setDoor(b.dataset.door,!s.open);}));
+document.querySelectorAll('[data-win]').forEach(b=>b.addEventListener('click',()=>{const s=winState[b.dataset.win];if(s)setWindow(b.dataset.win,!s.open);}));
+
 function applyLampGroup(group,on,color,intensity){for(const x of group){if(on){x.material.emissive.set(color);x.material.emissiveIntensity=intensity;x.material.emissiveMap=null;}else{x.material.emissive.copy(x.base);x.material.emissiveIntensity=x.intensity;x.material.emissiveMap=x.baseMap;}x.material.needsUpdate=true;}}
 function setLights(on){lightOn=on;applyLampGroup(frontLampMaterials,on,0xffffff,7.0);if(window.__headlightBeams)for(const beam of window.__headlightBeams)beam.spot.visible=on;const b=document.getElementById('light');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
 function setBrake(on){brakeOn=on;applyLampGroup(rearLampMaterials,on,0xff0000,1.8);const b=document.getElementById('brake');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
 document.getElementById('light').addEventListener('click',()=>setLights(!lightOn));document.getElementById('brake').addEventListener('click',()=>setBrake(!brakeOn));
 function setSignal(side,on){if(side==='left')leftSignalOn=on;else rightSignalOn=on;const btn=document.getElementById(side==='left'?'leftSignal':'rightSignal');btn.textContent=on?'开启':'关闭';btn.classList.toggle('active',on);}
 function setHazard(on){hazardOn=on;if(on){leftSignalOn=false;rightSignalOn=false;setSignal('left',false);setSignal('right',false);}const b=document.getElementById('hazard');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
-document.getElementById('leftSignal').addEventListener('click',()=>{setHazard(false);setSignal('left',!leftSignalOn)});document.getElementById('rightSignal').addEventListener('click',()=>{setHazard(false);setSignal('right',!rightSignalOn)});document.getElementById('hazard').addEventListener('click',()=>setHazard(!hazardOn));function setView(v){const d=modelRadius*2.65;const poses={rightRear:[d*.92,d*.48,-d*1.12],rear:[0,d*.34,-d*1.45],rightSide:[d*1.55,d*.32,0]};camera.position.set(...(poses[v]||poses.rightRear));controls.target.set(0,modelRadius*.48,0);controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===v));}document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));document.getElementById('reset').addEventListener('click',()=>{setLights(false);setBrake(false);setSignal('left',false);setSignal('right',false);setHazard(false);setGear('P');setMotion(false);setView('rightRear');});
+document.getElementById('leftSignal').addEventListener('click',()=>{setHazard(false);setSignal('left',!leftSignalOn)});document.getElementById('rightSignal').addEventListener('click',()=>{setHazard(false);setSignal('right',!rightSignalOn)});document.getElementById('hazard').addEventListener('click',()=>setHazard(!hazardOn));function setView(v){const d=modelRadius*2.65;const poses={rightRear:[d*.92,d*.48,-d*1.12],rear:[0,d*.34,-d*1.45],rightSide:[d*1.55,d*.32,0]};camera.position.set(...(poses[v]||poses.rightRear));controls.target.set(0,modelRadius*.48,0);controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===v));}document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));document.getElementById('reset').addEventListener('click',()=>{setLights(false);setBrake(false);setSignal('left',false);setSignal('right',false);setHazard(false);setGear('P');setMotion(false);closeAllParts();setView('rightRear');});
 let selectedGear='D',motionOn=false,motionStart=0,baseCarZ=0;function setGear(g){selectedGear=g;document.querySelectorAll('[data-gear]').forEach(b=>b.classList.toggle('active',b.dataset.gear===g));if(g!=='D')setMotion(false);}
 function setMotion(on){motionOn=!!on&&selectedGear==='D';const b=document.getElementById('motion');b.textContent=motionOn?'开启':'关闭';b.classList.toggle('active',motionOn);if(car){baseCarZ=car.position.z;motionStart=performance.now();}}
 document.querySelectorAll('[data-gear]').forEach(b=>b.addEventListener('click',()=>setGear(b.dataset.gear)));document.getElementById('motion').addEventListener('click',()=>setMotion(!motionOn));
-const blinkClock=new THREE.Clock();function animate(){requestAnimationFrame(animate);if(car&&motionOn){const t=(performance.now()-motionStart)/1000;car.position.z=baseCarZ+Math.sin(t*1.8)*.035;}else if(car){car.position.z=baseCarZ;}const blink= Math.floor(blinkClock.elapsedTime*1.5)%2===0;const active=hazardOn||leftSignalOn||rightSignalOn;const lv=!!(leftSignalOn||hazardOn)&&blink,rv=!!(rightSignalOn||hazardOn)&&blink;applyLampGroup(leftIndicatorMaterials,lv,0xffb000,4.2);applyLampGroup(rightIndicatorMaterials,rv,0xffb000,4.2);for(const m of leftIndicatorMeshes)m.visible=lv;for(const m of rightIndicatorMeshes)m.visible=rv;controls.update();renderer.render(scene,camera)}animate();window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.setSize(innerWidth,innerHeight)});
+const blinkClock=new THREE.Clock();function animate(){requestAnimationFrame(animate);if(car&&motionOn){const t=(performance.now()-motionStart)/1000;car.position.z=baseCarZ+Math.sin(t*1.8)*.035;}else if(car){car.position.z=baseCarZ;}const blink= Math.floor(blinkClock.elapsedTime*1.5)%2===0;const active=hazardOn||leftSignalOn||rightSignalOn;const lv=!!(leftSignalOn||hazardOn)&&blink,rv=!!(rightSignalOn||hazardOn)&&blink;applyLampGroup(leftIndicatorMaterials,lv,0xffb000,4.2);applyLampGroup(rightIndicatorMaterials,rv,0xffb000,4.2);for(const m of leftIndicatorMeshes)m.visible=lv;for(const m of rightIndicatorMeshes)m.visible=rv;tickParts();controls.update();renderer.render(scene,camera)}animate();window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.setSize(innerWidth,innerHeight)});
 }catch(err){console.error(err);window.__show3DError(err&&err.stack||err&&err.message||err)}
 </script></body></html>

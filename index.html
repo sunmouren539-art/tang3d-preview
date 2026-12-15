@@ -37,15 +37,29 @@ status.textContent='正在下载并解析唐模型…';loader.load('./2024_byd_t
  // 按 GLB 内部实际网格名称精确分组，不再用宽泛关键词或坐标猜测。
  const frontNames=new Set(['inside_light_texture_FL_emiss_0','glass_texture_fL_light_0','glass.001_Light_glass_0']);
  const rearNames=new Set(['red_light_rear_emiss_0','Red_brk_light_MAP_C_0','light_LED_TL_SQ_0','light1_TL_SQ_0','brk_light_Glass_erd_glass_0','brake_light_uc_under_0','brake_light_glass_erd_glass_0']);
- const indicatorNames=new Set(['indicator_uc_under_0','back_indicator_text_MAP_C_0']);
  let lampMeshCount=0,frontLampCount=0,rearLampCount=0,indicatorCount=0;
  car.updateMatrixWorld(true);
- car.traverse(o=>{if(!o.isMesh)return;const n=o.name||'';const isFront=frontNames.has(n),isRear=rearNames.has(n),isIndicator=indicatorNames.has(n);if(!isFront&&!isRear&&!isIndicator)return;
+ car.traverse(o=>{if(!o.isMesh)return;const n=o.name||'';const isFront=frontNames.has(n),isRear=rearNames.has(n);if(!isFront&&!isRear)return;
    const original=Array.isArray(o.material)?o.material:[o.material];
-   const clones=original.map(mat=>{const c=mat.clone();const color=isIndicator?0xffa000:(isFront?0xffffff:0xff0000);c.emissive=new THREE.Color(color);c.emissiveIntensity=0;c.emissiveMap=null;c.needsUpdate=true;const item={material:c,base:mat.emissive?mat.emissive.clone():new THREE.Color(0x000000),intensity:mat.emissiveIntensity||0,baseMap:mat.emissiveMap||null};if(isIndicator){const center=new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3());(center.x<0?leftIndicatorMaterials:rightIndicatorMaterials).push(item);}else (isFront?frontLampMaterials:rearLampMaterials).push(item);return c;});
-   o.material=Array.isArray(o.material)?clones:clones[0];if(isIndicator)indicatorCount++;else{lampMeshCount++;if(isFront)frontLampCount++;if(isRear)rearLampCount++;}
+   const clones=original.map(mat=>{const c=mat.clone();c.emissive=new THREE.Color(isFront?0xffffff:0xff1608);c.emissiveIntensity=0;c.emissiveMap=null;c.needsUpdate=true;const item={material:c,base:mat.emissive?mat.emissive.clone():new THREE.Color(0x000000),intensity:mat.emissiveIntensity||0,baseMap:mat.emissiveMap||null};(isFront?frontLampMaterials:rearLampMaterials).push(item);return c;});
+   o.material=Array.isArray(o.material)?clones:clones[0];lampMeshCount++;if(isFront)frontLampCount++;if(isRear)rearLampCount++;
  });
- status.textContent='唐模型加载成功 · '+(car.children.length)+' 组部件';document.getElementById('errorbox').style.display='none';document.getElementById('notice').textContent='模型已加载；灯具 '+lampMeshCount+' 组，转向灯网格 '+indicatorCount+' 组。大灯亮度已提高；转向灯/双闪可测试。车门/机盖/车窗仍需拆分。';
+ // 转向灯：原模型把左右后转向区域合并在一个网格里，按每个三角面的局部 X 坐标拆成左右独立网格。
+ const signalSource=car.getObjectByName('back_indicator_text_MAP_C_0');
+ if(signalSource&&signalSource.isMesh){
+   const src=signalSource.geometry.toNonIndexed();const pos=src.getAttribute('position');
+   const buckets={left:[],right:[]};
+   for(let i=0;i<pos.count;i+=3){const cx=(pos.getX(i)+pos.getX(i+1)+pos.getX(i+2))/3;buckets[cx<0?'left':'right'].push(i,i+1,i+2);}
+   for(const side of ['left','right']){
+     const ids=buckets[side];if(!ids.length)continue;const geo=new THREE.BufferGeometry();
+     for(const key in src.attributes){const a=src.getAttribute(key),arr=new a.array.constructor(ids.length*a.itemSize);for(let j=0;j<ids.length;j++)for(let k=0;k<a.itemSize;k++)arr[j*a.itemSize+k]=a.array[ids[j]*a.itemSize+k];geo.setAttribute(key,new THREE.BufferAttribute(arr,a.itemSize,a.normalized));}
+     geo.computeBoundingSphere();const mats=Array.isArray(signalSource.material)?signalSource.material:[signalSource.material];
+     const cloned=mats.map(mat=>{const c=mat.clone();c.emissive=new THREE.Color(0xffa000);c.emissiveIntensity=0;c.emissiveMap=null;c.needsUpdate=true;const item={material:c,base:mat.emissive?mat.emissive.clone():new THREE.Color(0),intensity:mat.emissiveIntensity||0,baseMap:mat.emissiveMap||null};(side==='left'?leftIndicatorMaterials:rightIndicatorMaterials).push(item);return c;});
+     const mesh=new THREE.Mesh(geo,Array.isArray(signalSource.material)?cloned:cloned[0]);mesh.name='turn_signal_'+side;mesh.position.copy(signalSource.position);mesh.quaternion.copy(signalSource.quaternion);mesh.scale.copy(signalSource.scale);mesh.matrixAutoUpdate=signalSource.matrixAutoUpdate;mesh.castShadow=signalSource.castShadow;mesh.receiveShadow=signalSource.receiveShadow;signalSource.parent.add(mesh);indicatorCount++;
+   }
+   signalSource.visible=false;
+ }
+ status.textContent='唐模型加载成功 · '+(car.children.length)+' 组部件';document.getElementById('errorbox').style.display='none';document.getElementById('notice').textContent='模型已加载；灯具 '+lampMeshCount+' 组，左右转向区域已按模型三角面拆分 '+indicatorCount+' 组。大灯亮度已提高；转向灯/双闪可测试。车门/机盖/车窗仍需拆分。';
 },p=>{if(p.total>0)status.textContent='车模下载中 '+Math.min(99,Math.floor(p.loaded/p.total*100))+'%';else status.textContent='正在下载车模…';},e=>{console.error(e);window.__show3DError('GLB 加载失败：'+(e&&e.message||'网络或模型解析错误')+'；请求地址：'+new URL('./2024_byd_tang.glb',location.href).href)});
 function applyLampGroup(group,on,color,intensity){for(const x of group){if(on){x.material.emissive.set(color);x.material.emissiveIntensity=intensity;x.material.emissiveMap=null;}else{x.material.emissive.copy(x.base);x.material.emissiveIntensity=x.intensity;x.material.emissiveMap=x.baseMap;}x.material.needsUpdate=true;}}
 function setLights(on){lightOn=on;applyLampGroup(frontLampMaterials,on,0xffffff,7.0);const b=document.getElementById('light');b.textContent='大灯：'+(on?'开':'关');b.classList.toggle('active',on);}

@@ -38,7 +38,7 @@ try{
 window.__threeStarted=true;const THREE=await import('three');const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');const {OrbitControls}=await import('three/addons/controls/OrbitControls.js');
 const stage=document.getElementById('stage'),status=document.getElementById('status');const scene=new THREE.Scene();const camera=new THREE.PerspectiveCamera(38,innerWidth/innerHeight,.01,500);const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;stage.appendChild(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xe4efff,0x303744,2.0));const key=new THREE.DirectionalLight(0xffffff,3.0);key.position.set(5,8,7);scene.add(key);const fill=new THREE.DirectionalLight(0x8bbcff,1.8);fill.position.set(-6,4,-5);scene.add(fill);const rim=new THREE.DirectionalLight(0xffffff,1.2);rim.position.set(0,5,-7);scene.add(rim);
-const ground=new THREE.Mesh(new THREE.CircleGeometry(8,64),new THREE.MeshBasicMaterial({color:0x263543,transparent:true,opacity:.18}));ground.rotation.x=-Math.PI/2;ground.position.y=-.035;scene.add(ground);
+const ground=new THREE.Mesh(new THREE.CircleGeometry(8,64),new THREE.MeshStandardMaterial({color:0x202a34,roughness:.94,metalness:0.02}));ground.rotation.x=-Math.PI/2;ground.position.y=-.035;scene.add(ground);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.07;controls.minDistance=2;controls.maxDistance=30;controls.maxPolarAngle=Math.PI*.49;
 let car=null,modelRadius=3,lightOn=false,brakeOn=false,leftSignalOn=false,rightSignalOn=false,hazardOn=false;const frontLampMaterials=[],rearLampMaterials=[],leftIndicatorMaterials=[],rightIndicatorMaterials=[];const loader=new GLTFLoader();
 status.textContent='正在下载并解析唐模型…';loader.load('./2024_byd_tang.glb',g=>{
@@ -54,6 +54,27 @@ status.textContent='正在下载并解析唐模型…';loader.load('./2024_byd_t
    const clones=original.map(mat=>{const c=mat.clone();c.emissive=new THREE.Color(isFront?0xffffff:0xff1608);c.emissiveIntensity=0;c.emissiveMap=null;c.needsUpdate=true;const item={material:c,base:mat.emissive?mat.emissive.clone():new THREE.Color(0x000000),intensity:mat.emissiveIntensity||0,baseMap:mat.emissiveMap||null};(isFront?frontLampMaterials:rearLampMaterials).push(item);return c;});
    o.material=Array.isArray(o.material)?clones:clones[0];lampMeshCount++;if(isFront)frontLampCount++;if(isRear)rearLampCount++;
  });
+ // 实车风格前照灯：从前大灯网格位置布置左右两束聚光灯，朝车头前方并略微向下照射。
+ // 模型坐标已确认车头朝 +Z；灯光投射到可受光地面，形成真实照明而非只把灯壳点亮。
+ const headBox=new THREE.Box3();let headMeshCount=0;
+ car.traverse(o=>{if(o.isMesh&&frontNames.has(o.name)){headBox.expandByObject(o);headMeshCount++;}});
+ if(headMeshCount&& !headBox.isEmpty()){
+   const hs=headBox.getSize(new THREE.Vector3()),hc=headBox.getCenter(new THREE.Vector3());
+   const half=Math.max(hs.x*.34,modelRadius*.10);
+   const lampY=headBox.max.y-hs.y*.28;
+   const lampZ=headBox.max.z+modelRadius*.012;
+   window.__headlightBeams=[];
+   for(const side of [-1,1]){
+     const sx=hc.x+side*half;
+     const spot=new THREE.SpotLight(0xe5f1ff,95,modelRadius*9,Math.PI/7.2,.72,1.35);
+     spot.position.set(sx,lampY,lampZ);
+     spot.castShadow=false;spot.visible=false;
+     const target=new THREE.Object3D();
+     target.position.set(sx*.82,lampY-modelRadius*.42,lampZ+modelRadius*2.8);
+     scene.add(target);spot.target=target;scene.add(spot);
+     window.__headlightBeams.push({spot,target});
+   }
+ }
  // 转向灯按真实灯具位置拆分：左右后视镜、左右前大灯、尾部贯穿灯。
  // GLB 坐标中 X 轴左右对称；每个三角面按中心 X 坐标归入车辆左/右侧。
  function splitSignalMesh(source, label){
@@ -93,10 +114,10 @@ status.textContent='正在下载并解析唐模型…';loader.load('./2024_byd_t
  ];
  for(const [name,label] of signalTargets){const target=car.getObjectByName(name);if(target){indicatorCount+=splitSignalMesh(target,label);}else{console.warn('未找到转向灯网格：',name);}}
 
- status.textContent='唐模型加载成功 · '+(car.children.length)+' 组部件';document.getElementById('errorbox').style.display='none';document.getElementById('notice').textContent='右后视角已就位；转向灯覆盖后视镜、前大灯和尾部贯穿灯（左右分组）。挡位/动态为界面模拟。';
+ status.textContent='唐模型加载成功 · '+(car.children.length)+' 组部件';document.getElementById('errorbox').style.display='none';document.getElementById('notice').textContent='右后视角已就位；开启大灯后，左右前照灯向车头前方及地面投射光束。转向灯覆盖后视镜、前大灯和尾部贯穿灯。挡位/动态为界面模拟。';
 },p=>{if(p.total>0)status.textContent='车模下载中 '+Math.min(99,Math.floor(p.loaded/p.total*100))+'%';else status.textContent='正在下载车模…';},e=>{console.error(e);window.__show3DError('GLB 加载失败：'+(e&&e.message||'网络或模型解析错误')+'；请求地址：'+new URL('./2024_byd_tang.glb',location.href).href)});
 function applyLampGroup(group,on,color,intensity){for(const x of group){if(on){x.material.emissive.set(color);x.material.emissiveIntensity=intensity;x.material.emissiveMap=null;}else{x.material.emissive.copy(x.base);x.material.emissiveIntensity=x.intensity;x.material.emissiveMap=x.baseMap;}x.material.needsUpdate=true;}}
-function setLights(on){lightOn=on;applyLampGroup(frontLampMaterials,on,0xffffff,7.0);const b=document.getElementById('light');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
+function setLights(on){lightOn=on;applyLampGroup(frontLampMaterials,on,0xffffff,7.0);if(window.__headlightBeams)for(const beam of window.__headlightBeams)beam.spot.visible=on;const b=document.getElementById('light');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
 function setBrake(on){brakeOn=on;applyLampGroup(rearLampMaterials,on,0xff1608,5.5);const b=document.getElementById('brake');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
 document.getElementById('light').addEventListener('click',()=>setLights(!lightOn));document.getElementById('brake').addEventListener('click',()=>setBrake(!brakeOn));
 function setSignal(side,on){if(side==='left')leftSignalOn=on;else rightSignalOn=on;const btn=document.getElementById(side==='left'?'leftSignal':'rightSignal');btn.textContent=on?'开启':'关闭';btn.classList.toggle('active',on);}

@@ -40,13 +40,14 @@ const stage=document.getElementById('stage'),status=document.getElementById('sta
 scene.add(new THREE.HemisphereLight(0xe4efff,0x303744,2.0));const key=new THREE.DirectionalLight(0xffffff,3.0);key.position.set(5,8,7);scene.add(key);const fill=new THREE.DirectionalLight(0x8bbcff,1.8);fill.position.set(-6,4,-5);scene.add(fill);const rim=new THREE.DirectionalLight(0xffffff,1.2);rim.position.set(0,5,-7);scene.add(rim);
 const ground=new THREE.Mesh(new THREE.CircleGeometry(8,64),new THREE.MeshStandardMaterial({color:0x202a34,roughness:.94,metalness:0.02}));ground.rotation.x=-Math.PI/2;ground.position.y=-.035;scene.add(ground);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.07;controls.minDistance=2;controls.maxDistance=30;controls.maxPolarAngle=Math.PI*.49;
-let car=null,modelRadius=3,lightOn=false,brakeOn=false,leftSignalOn=false,rightSignalOn=false,hazardOn=false;const frontLampMaterials=[],rearLampMaterials=[],leftIndicatorMaterials=[],rightIndicatorMaterials=[];const loader=new GLTFLoader();
+let car=null,modelRadius=3,lightOn=false,brakeOn=false,leftSignalOn=false,rightSignalOn=false,hazardOn=false;const frontLampMaterials=[],rearLampMaterials=[],leftIndicatorMaterials=[],rightIndicatorMaterials=[],leftIndicatorMeshes=[],rightIndicatorMeshes=[];const loader=new GLTFLoader();
 status.textContent='正在下载并解析唐模型…';loader.load('./2024_byd_tang.glb',g=>{
  car=g.scene;car.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(car);const size=bounds.getSize(new THREE.Vector3());const center=bounds.getCenter(new THREE.Vector3());const maxDim=Math.max(size.x,size.y,size.z);if(!Number.isFinite(maxDim)||maxDim<=0)throw new Error('模型尺寸异常');const scale=3.35/maxDim;car.scale.setScalar(scale);car.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);scene.add(car);car.updateMatrixWorld(true);
  const fitted=new THREE.Box3().setFromObject(car),fs=fitted.getSize(new THREE.Vector3());modelRadius=Math.max(fs.x,fs.y,fs.z);controls.target.set(0,fs.y*.48,0);const d=modelRadius*2.35;camera.position.set(d*.92,d*.48,-d*1.12);camera.near=Math.max(.01,modelRadius/100);camera.far=modelRadius*100;camera.updateProjectionMatrix();controls.minDistance=modelRadius*1.05;controls.maxDistance=modelRadius*8;controls.update();
  // 按 GLB 内部实际网格名称精确分组，不再用宽泛关键词或坐标猜测。
  const frontNames=new Set(['inside_light_texture_FL_emiss_0','glass_texture_fL_light_0','glass.001_Light_glass_0']);
- const rearNames=new Set(['red_light_rear_emiss_0','Red_brk_light_MAP_C_0','light_LED_TL_SQ_0','light1_TL_SQ_0','brk_light_Glass_erd_glass_0','brake_light_uc_under_0','brake_light_glass_erd_glass_0']);
+ // 刹车/位置灯只保留红灯相关网格；TL_SQ 系（转向灯条）不再计入，避免点刹车时把灯带细线一起点亮。
+ const rearNames=new Set(['red_light_rear_emiss_0','Red_brk_light_MAP_C_0','brk_light_Glass_erd_glass_0','brake_light_uc_under_0','brake_light_glass_erd_glass_0']);
  let lampMeshCount=0,frontLampCount=0,rearLampCount=0,indicatorCount=0;
  car.updateMatrixWorld(true);
  car.traverse(o=>{if(!o.isMesh)return;const n=o.name||'';const isFront=frontNames.has(n),isRear=rearNames.has(n);if(!isFront&&!isRear)return;
@@ -92,7 +93,7 @@ status.textContent='正在下载并解析唐模型…';loader.load('./2024_byd_t
      p1.add(p2).add(p3).multiplyScalar(1/3);
      source.localToWorld(p1);
 
-     const side=p1.x>0?'left':'right';
+     const side=p1.x>0?'left':'right'; // +X 为车身左侧（已用 DHL_L / DHL_R 门把手网格核对）
      const mi=matIndexAt(i);
      if(!buckets[side].has(mi))buckets[side].set(mi,[]);
      buckets[side].get(mi).push(i,i+1,i+2);
@@ -108,24 +109,26 @@ status.textContent='正在下载并解析唐模型…';loader.load('./2024_byd_t
      for(const key in src.attributes){const a=src.getAttribute(key),arr=new a.array.constructor(all.length*a.itemSize);for(let j=0;j<all.length;j++)for(let k=0;k<a.itemSize;k++)arr[j*a.itemSize+k]=a.array[all[j]*a.itemSize+k];geo.setAttribute(key,new THREE.BufferAttribute(arr,a.itemSize,a.normalized));}
      for(const g of outGroups)geo.addGroup(g.start,g.count,g.materialIndex);
      geo.computeBoundingSphere();
-     const cloned=mats.map(mat=>{const c=mat.clone();c.emissive=new THREE.Color(0xffa000);c.emissiveIntensity=0;c.emissiveMap=null;c.needsUpdate=true;const item={material:c,base:mat.emissive?mat.emissive.clone():new THREE.Color(0),intensity:mat.emissiveIntensity||0,baseMap:mat.emissiveMap||null};(side==='left'?leftIndicatorMaterials:rightIndicatorMaterials).push(item);return c;});
-     const mesh=new THREE.Mesh(geo,Array.isArray(source.material)?cloned:cloned[0]);mesh.name='turn_signal_'+label+'_'+side;mesh.position.copy(source.position);mesh.quaternion.copy(source.quaternion);mesh.scale.copy(source.scale);mesh.matrixAutoUpdate=source.matrixAutoUpdate;mesh.castShadow=source.castShadow;mesh.receiveShadow=source.receiveShadow;source.parent.add(mesh);made++;
+     const cloned=mats.map(mat=>{const c=mat.clone();c.emissive=new THREE.Color(0xffa000);c.emissiveIntensity=0;c.emissiveMap=null;c.polygonOffset=true;c.polygonOffsetFactor=-3;c.polygonOffsetUnits=-3;c.needsUpdate=true;const item={material:c,base:mat.emissive?mat.emissive.clone():new THREE.Color(0),intensity:mat.emissiveIntensity||0,baseMap:mat.emissiveMap||null};(side==='left'?leftIndicatorMaterials:rightIndicatorMaterials).push(item);return c;});
+     const mesh=new THREE.Mesh(geo,Array.isArray(source.material)?cloned:cloned[0]);mesh.name='turn_signal_'+label+'_'+side;mesh.visible=false;mesh.position.copy(source.position);mesh.quaternion.copy(source.quaternion);mesh.scale.copy(source.scale);mesh.matrixAutoUpdate=source.matrixAutoUpdate;mesh.castShadow=source.castShadow;mesh.receiveShadow=source.receiveShadow;source.parent.add(mesh);(side==='left'?leftIndicatorMeshes:rightIndicatorMeshes).push(mesh);made++;
    }
-   source.visible=false;return made;
+   return made;
  }
  indicatorCount=0;
  const signalTargets=[
   ['mirror_texture_MAP_C_0','后视镜外壳转向灯'],
   ['inside_light_texture_FL_emiss_0','前大灯转向灯'],
-  ['light_LED_TL_SQ_0','尾部贯穿灯转向灯']
+  ['light1_TL_SQ_0','尾灯带主转向灯'],
+  ['texture_TL_SQ_0','尾灯带转向灯饰条'],
+  ['light_LED_TL_SQ_0','尾灯带端头转向灯']
 ];
  for(const [name,label] of signalTargets){const target=car.getObjectByName(name);if(target){indicatorCount+=splitSignalMesh(target,label);}else{console.warn('未找到转向灯网格：',name);}}
 
- status.textContent='唐模型加载成功 · '+(car.children.length)+' 组部件';document.getElementById('errorbox').style.display='none';document.getElementById('notice').textContent='右后视角已就位；开启大灯后，左右前照灯向车头前方及地面投射光束。转向灯覆盖后视镜、前大灯和尾部贯穿灯。挡位/动态为界面模拟。';
+ status.textContent='唐模型加载成功 · '+(car.children.length)+' 组部件';document.getElementById('errorbox').style.display='none';document.getElementById('notice').textContent='右后视角已就位；开启大灯后，左右前照灯向车头前方及地面投射光束。转向灯覆盖后视镜与尾灯带（主灯条+饰条+端头）。挡位/动态为界面模拟。';
 },p=>{if(p.total>0)status.textContent='车模下载中 '+Math.min(99,Math.floor(p.loaded/p.total*100))+'%';else status.textContent='正在下载车模…';},e=>{console.error(e);window.__show3DError('GLB 加载失败：'+(e&&e.message||'网络或模型解析错误')+'；请求地址：'+new URL('./2024_byd_tang.glb',location.href).href)});
 function applyLampGroup(group,on,color,intensity){for(const x of group){if(on){x.material.emissive.set(color);x.material.emissiveIntensity=intensity;x.material.emissiveMap=null;}else{x.material.emissive.copy(x.base);x.material.emissiveIntensity=x.intensity;x.material.emissiveMap=x.baseMap;}x.material.needsUpdate=true;}}
 function setLights(on){lightOn=on;applyLampGroup(frontLampMaterials,on,0xffffff,7.0);if(window.__headlightBeams)for(const beam of window.__headlightBeams)beam.spot.visible=on;const b=document.getElementById('light');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
-function setBrake(on){brakeOn=on;applyLampGroup(rearLampMaterials,on,0xff1608,5.5);const b=document.getElementById('brake');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
+function setBrake(on){brakeOn=on;applyLampGroup(rearLampMaterials,on,0xff0000,1.8);const b=document.getElementById('brake');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
 document.getElementById('light').addEventListener('click',()=>setLights(!lightOn));document.getElementById('brake').addEventListener('click',()=>setBrake(!brakeOn));
 function setSignal(side,on){if(side==='left')leftSignalOn=on;else rightSignalOn=on;const btn=document.getElementById(side==='left'?'leftSignal':'rightSignal');btn.textContent=on?'开启':'关闭';btn.classList.toggle('active',on);}
 function setHazard(on){hazardOn=on;if(on){leftSignalOn=false;rightSignalOn=false;setSignal('left',false);setSignal('right',false);}const b=document.getElementById('hazard');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
@@ -133,6 +136,6 @@ document.getElementById('leftSignal').addEventListener('click',()=>{setHazard(fa
 let selectedGear='D',motionOn=false,motionStart=0,baseCarZ=0;function setGear(g){selectedGear=g;document.querySelectorAll('[data-gear]').forEach(b=>b.classList.toggle('active',b.dataset.gear===g));if(g!=='D')setMotion(false);}
 function setMotion(on){motionOn=!!on&&selectedGear==='D';const b=document.getElementById('motion');b.textContent=motionOn?'开启':'关闭';b.classList.toggle('active',motionOn);if(car){baseCarZ=car.position.z;motionStart=performance.now();}}
 document.querySelectorAll('[data-gear]').forEach(b=>b.addEventListener('click',()=>setGear(b.dataset.gear)));document.getElementById('motion').addEventListener('click',()=>setMotion(!motionOn));
-const blinkClock=new THREE.Clock();function animate(){requestAnimationFrame(animate);if(car&&motionOn){const t=(performance.now()-motionStart)/1000;car.position.z=baseCarZ+Math.sin(t*1.8)*.035;}else if(car){car.position.z=baseCarZ;}const blink= Math.floor(blinkClock.elapsedTime*2.0)%2===0;const active=hazardOn||leftSignalOn||rightSignalOn;applyLampGroup(leftIndicatorMaterials,active&&blink&&(hazardOn||leftSignalOn),0xffa000,6.5);applyLampGroup(rightIndicatorMaterials,active&&blink&&(hazardOn||rightSignalOn),0xffa000,6.5);controls.update();renderer.render(scene,camera)}animate();window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.setSize(innerWidth,innerHeight)});
+const blinkClock=new THREE.Clock();function animate(){requestAnimationFrame(animate);if(car&&motionOn){const t=(performance.now()-motionStart)/1000;car.position.z=baseCarZ+Math.sin(t*1.8)*.035;}else if(car){car.position.z=baseCarZ;}const blink= Math.floor(blinkClock.elapsedTime*1.5)%2===0;const active=hazardOn||leftSignalOn||rightSignalOn;const lv=!!(leftSignalOn||hazardOn)&&blink,rv=!!(rightSignalOn||hazardOn)&&blink;applyLampGroup(leftIndicatorMaterials,lv,0xffb000,4.2);applyLampGroup(rightIndicatorMaterials,rv,0xffb000,4.2);for(const m of leftIndicatorMeshes)m.visible=lv;for(const m of rightIndicatorMeshes)m.visible=rv;controls.update();renderer.render(scene,camera)}animate();window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.setSize(innerWidth,innerHeight)});
 }catch(err){console.error(err);window.__show3DError(err&&err.stack||err&&err.message||err)}
 </script></body></html>

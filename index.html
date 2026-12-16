@@ -22,7 +22,8 @@
 <div class="light-row"><span>刹车灯</span><button id="brake">关闭</button></div>
 <div class="light-row"><span>左转向灯</span><button id="leftSignal">关闭</button></div>
 <div class="light-row"><span>右转向灯</span><button id="rightSignal">关闭</button></div>
-<div class="light-row"><span>双闪</span><button id="hazard">关闭</button></div></section>
+<div class="light-row"><span>双闪</span><button id="hazard">关闭</button></div>
+<div class="light-row"><span>倒车灯</span><button id="reverse" disabled>R档自动</button></div></section>
 <section class="panel right-panel"><div class="panel-title">车门</div><div class="control-row">
 <button data-door="doorLF">左前门</button><button data-door="doorRF">右前门</button><button data-door="doorLR">左后门</button><button data-door="doorRR">右后门</button></div>
 <div class="panel-title" style="margin-top:12px">车窗</div><div class="control-row"><button data-win="winLF">左前窗</button><button data-win="winRF">右前窗</button><button data-win="winLR">左后窗</button><button data-win="winRR">右后窗</button></div>
@@ -41,7 +42,7 @@ const stage=document.getElementById('stage'),status=document.getElementById('sta
 scene.add(new THREE.HemisphereLight(0xe4efff,0x303744,2.0));const key=new THREE.DirectionalLight(0xffffff,3.0);key.position.set(5,8,7);scene.add(key);const fill=new THREE.DirectionalLight(0x8bbcff,1.8);fill.position.set(-6,4,-5);scene.add(fill);const rim=new THREE.DirectionalLight(0xffffff,1.2);rim.position.set(0,5,-7);scene.add(rim);
 const ground=new THREE.Mesh(new THREE.CircleGeometry(8,64),new THREE.MeshStandardMaterial({color:0x202a34,roughness:.94,metalness:0.02}));ground.rotation.x=-Math.PI/2;ground.position.y=-.035;scene.add(ground);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.07;controls.minDistance=2;controls.maxDistance=30;controls.maxPolarAngle=Math.PI*.49;
-let car=null,modelRadius=3,lightOn=false,brakeOn=false,leftSignalOn=false,rightSignalOn=false,hazardOn=false;const frontLampMaterials=[],rearLampMaterials=[],leftIndicatorMaterials=[],rightIndicatorMaterials=[],leftIndicatorMeshes=[],rightIndicatorMeshes=[];const loader=new GLTFLoader();
+let car=null,modelRadius=3,lightOn=false,brakeOn=false,reverseLightOn=false,leftSignalOn=false,rightSignalOn=false,hazardOn=false;const frontLampMaterials=[],rearLampMaterials=[],reverseLampMaterials=[],leftIndicatorMaterials=[],rightIndicatorMaterials=[],leftIndicatorMeshes=[],rightIndicatorMeshes=[];const loader=new GLTFLoader();
 status.textContent='正在下载并解析唐模型…';loader.load('./2024_byd_tang.glb',g=>{
  car=g.scene;car.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(car);const size=bounds.getSize(new THREE.Vector3());const center=bounds.getCenter(new THREE.Vector3());const maxDim=Math.max(size.x,size.y,size.z);if(!Number.isFinite(maxDim)||maxDim<=0)throw new Error('模型尺寸异常');const scale=3.35/maxDim;car.scale.setScalar(scale);car.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);scene.add(car);car.updateMatrixWorld(true);
  const fitted=new THREE.Box3().setFromObject(car),fs=fitted.getSize(new THREE.Vector3());modelRadius=Math.max(fs.x,fs.y,fs.z);controls.target.set(0,fs.y*.48,0);const d=modelRadius*2.35;camera.position.set(d*.92,d*.48,-d*1.12);camera.near=Math.max(.01,modelRadius/100);camera.far=modelRadius*100;camera.updateProjectionMatrix();controls.minDistance=modelRadius*1.05;controls.maxDistance=modelRadius*8;controls.update();
@@ -49,12 +50,14 @@ status.textContent='正在下载并解析唐模型…';loader.load('./2024_byd_t
  const frontNames=new Set(['inside_light_texture_FL_emiss_0','glass_texture_fL_light_0','glass.001_Light_glass_0']);
  // 刹车/位置灯只保留红灯相关网格；TL_SQ 系（转向灯条）不再计入，避免点刹车时把灯带细线一起点亮。
  const rearNames=new Set(['red_light_rear_emiss_0','Red_brk_light_MAP_C_0','brk_light_Glass_erd_glass_0','brake_light_uc_under_0','brake_light_glass_erd_glass_0']);
- let lampMeshCount=0,frontLampCount=0,rearLampCount=0,indicatorCount=0;
+ // 倒车灯：尾部下方左右成对的白色灯（back_indicator_text_MAP_C_0），单独一组，只在 R 档点亮，不参与刹车/转向/双闪。
+ const reverseNames=new Set(['back_indicator_text_MAP_C_0']);
+ let lampMeshCount=0,frontLampCount=0,rearLampCount=0,reverseLampCount=0,indicatorCount=0;
  car.updateMatrixWorld(true);
- car.traverse(o=>{if(!o.isMesh)return;const n=o.name||'';const isFront=frontNames.has(n),isRear=rearNames.has(n);if(!isFront&&!isRear)return;
+ car.traverse(o=>{if(!o.isMesh)return;const n=o.name||'';const isFront=frontNames.has(n),isRear=rearNames.has(n),isReverse=reverseNames.has(n);if(!isFront&&!isRear&&!isReverse)return;
    const original=Array.isArray(o.material)?o.material:[o.material];
-   const clones=original.map(mat=>{const c=mat.clone();c.emissive=new THREE.Color(isFront?0xffffff:0xff1608);c.emissiveIntensity=0;c.emissiveMap=null;c.needsUpdate=true;const item={material:c,base:mat.emissive?mat.emissive.clone():new THREE.Color(0x000000),intensity:mat.emissiveIntensity||0,baseMap:mat.emissiveMap||null};(isFront?frontLampMaterials:rearLampMaterials).push(item);return c;});
-   o.material=Array.isArray(o.material)?clones:clones[0];lampMeshCount++;if(isFront)frontLampCount++;if(isRear)rearLampCount++;
+   const clones=original.map(mat=>{const c=mat.clone();c.emissive=new THREE.Color((isFront||isReverse)?0xffffff:0xff1608);c.emissiveIntensity=0;c.emissiveMap=null;c.needsUpdate=true;const item={material:c,base:mat.emissive?mat.emissive.clone():new THREE.Color(0x000000),intensity:mat.emissiveIntensity||0,baseMap:mat.emissiveMap||null};(isFront?frontLampMaterials:(isReverse?reverseLampMaterials:rearLampMaterials)).push(item);return c;});
+   o.material=Array.isArray(o.material)?clones:clones[0];lampMeshCount++;if(isFront)frontLampCount++;else if(isRear)rearLampCount++;else reverseLampCount++;
  });
  // 实车风格前照灯：从前大灯网格位置布置左右两束聚光灯，朝车头前方并略微向下照射。
  // 模型坐标已确认车头朝 +Z；灯光投射到可受光地面，形成真实照明而非只把灯壳点亮。
@@ -136,7 +139,7 @@ const DOOR_DEFS=[
  {key:'doorRF',box:{x:[-9,-0.44],y:[0.228,1.055],z:[-0.135,0.605]},pivot:[-0.60,0,0.605],axis:'y',angle:1.24},
  {key:'doorLR',box:{x:[0.44,9],y:[0.228,1.055],z:[-0.800,-0.135]},pivot:[0.60,0,-0.135],axis:'y',angle:-1.24},
  {key:'doorRR',box:{x:[-9,-0.44],y:[0.228,1.055],z:[-0.800,-0.135]},pivot:[-0.60,0,-0.135],axis:'y',angle:1.24},
- {key:'tailgate',box:{x:[-0.575,0.575],y:[0.55,1.045],z:[-9,-1.29]},pivot:[0,1.035,-1.29],axis:'x',angle:0.95},
+ {key:'tailgate',box:{x:[-0.545,0.545],y:[0.55,1.045],z:[-9,-1.29]},pivot:[0,1.035,-1.29],axis:'x',angle:0.95},
  {key:'hood',box:{x:[-0.555,0.555],y:[0.695,0.97],z:[0.925,9]},pivot:[0,0.90,0.93],axis:'x',angle:-0.72}
 ];
 const WIN_DEFS=[
@@ -148,76 +151,155 @@ const WIN_DEFS=[
 const partState={},winState={};
 let unitU=1/53.4;
 const inBoxF=(p,b)=>p.x>=b.x[0]&&p.x<=b.x[1]&&p.y>=b.y[0]&&p.y<=b.y[1]&&p.z>=b.z[0]&&p.z<=b.z[1];
-function buildGeo(src,idx){
- const geo=new THREE.BufferGeometry();
- for(const name in src.attributes){
-  const a=src.getAttribute(name);if(!a)continue;
-  const is=a.itemSize,n=idx.length;
-  const Ctor=(a.array&&a.array.constructor)?a.array.constructor:Float32Array;
-  const arr=new Ctor(n*is);
-  if(a.isInterleavedBufferAttribute){
-   for(let j=0;j<n;j++){const vi=idx[j],o=j*is;
-    arr[o]=a.getX(vi);if(is>1)arr[o+1]=a.getY(vi);if(is>2)arr[o+2]=a.getZ(vi);if(is>3)arr[o+3]=a.getW(vi);}
-  }else{
-   for(let j=0;j<n;j++){const o=j*is,base=idx[j]*is;for(let k=0;k<is;k++)arr[o+k]=a.array[base+k];}
-  }
-  geo.setAttribute(name,new THREE.BufferAttribute(arr,is,a.normalized));
- }
- geo.computeBoundingSphere();return geo;
+/* ---------- 精确平面裁剪：三角形被盒面切开后补顶点，门缝为直线，无锯齿缺口 ---------- */
+const _v0=new THREE.Vector3(),_v1=new THREE.Vector3(),_v2=new THREE.Vector3(),_vt=new THREE.Vector3();
+function triBoxOverlap(a,b,c,box){
+ function ov(min,max,lo,hi){return max>=lo&&min<=hi;}
+ const minx=Math.min(a.x,b.x,c.x),maxx=Math.max(a.x,b.x,c.x),miny=Math.min(a.y,b.y,c.y),maxy=Math.max(a.y,b.y,c.y),minz=Math.min(a.z,b.z,c.z),maxz=Math.max(a.z,b.z,c.z);
+ return ov(minx,maxx,box.x[0],box.x[1])&&ov(miny,maxy,box.y[0],box.y[1])&&ov(minz,maxz,box.z[0],box.z[1]);
 }
+function boxPlaneSet(b,flip){
+ const s=flip?-1:1;
+ return[{n:[-s,0,0],c:s*b.x[0]},{n:[s,0,0],c:-s*b.x[1]},{n:[0,-s,0],c:s*b.y[0]},{n:[0,s,0],c:-s*b.y[1]},{n:[0,0,-s],c:s*b.z[0]},{n:[0,0,s],c:-s*b.z[1]}];
+}
+function clipPoly(poly,planes){
+ let cur=poly;
+ for(let k=0;k<planes.length;k++){
+  if(cur.length<3)return null;
+  const pl=planes[k],out=[];
+  for(let i=0;i<cur.length;i++){
+   const a=cur[i],b=cur[(i+1)%cur.length];
+   const da=pl.n[0]*a.p[0]+pl.n[1]*a.p[1]+pl.n[2]*a.p[2]+pl.c;
+   const db=pl.n[0]*b.p[0]+pl.n[1]*b.p[1]+pl.n[2]*b.p[2]+pl.c;
+   const ia=da<=1e-6,ib=db<=1e-6;
+   if(ia)out.push(a);
+   if(ia!==ib){const t=da/(da-db);
+    out.push({p:[a.p[0]+(b.p[0]-a.p[0])*t,a.p[1]+(b.p[1]-a.p[1])*t,a.p[2]+(b.p[2]-a.p[2])*t],
+              n:(a.n&&b.n)?[a.n[0]+(b.n[0]-a.n[0])*t,a.n[1]+(b.n[1]-a.n[1])*t,a.n[2]+(b.n[2]-a.n[2])*t]:null,
+              u:(a.u&&b.u)?[a.u[0]+(b.u[0]-a.u[0])*t,a.u[1]+(b.u[1]-a.u[1])*t]:null});
+   }
+  }
+  cur=out;
+ }
+ return cur.length>=3?cur:null;
+}
+function emitPoly(out,poly,mat,nmat){
+ const pts=[];
+ for(let i=0;i<poly.length;i++){
+  const v=poly[i];
+  _vt.set(v.p[0],v.p[1],v.p[2]).applyMatrix4(mat);pts.push({x:_vt.x,y:_vt.y,z:_vt.z,n:v.n,u:v.u});
+ }
+ for(let i=1;i<pts.length-1;i++){
+  const tri=[pts[0],pts[i],pts[i+1]];
+  for(let k=0;k<3;k++){
+   const q=tri[k];out.pos.push(q.x,q.y,q.z);
+   if(out.nor){if(q.n){_vt.set(q.n[0],q.n[1],q.n[2]).applyMatrix3(nmat);if(_vt.lengthSq()>1e-12)_vt.normalize();out.nor.push(_vt.x,_vt.y,_vt.z);}else out.nor.push(0,1,0);}
+   if(out.uv){if(q.u)out.uv.push(q.u[0],q.u[1]);else out.uv.push(0,0);}
+  }
+ }
+}
+function makeGeo(out){
+ const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.Float32BufferAttribute(out.pos,3));
+ if(out.nor&&out.nor.length)g.setAttribute('normal',new THREE.Float32BufferAttribute(out.nor,3));
+ if(out.uv&&out.uv.length)g.setAttribute('uv',new THREE.Float32BufferAttribute(out.uv,2));
+ g.computeBoundingSphere();return g;
+}
+for(const d of DOOR_DEFS){d.planesIn=boxPlaneSet(d.box,false);d.planesOut=boxPlaneSet(d.box,true);}
+for(const w of WIN_DEFS){w.planesIn=boxPlaneSet(w.box,false);w.planesOut=boxPlaneSet(w.box,true);}
 function buildMovableParts(car,scale){
  unitU=1/scale;car.updateMatrixWorld(true);
  const invCar=new THREE.Matrix4().copy(car.matrixWorld).invert();
+ const nInvCar=new THREE.Matrix3().getNormalMatrix(invCar);
  const meshes=[];car.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.getAttribute('position'))meshes.push(o);});
- const p=new THREE.Vector3();const jobs=new Map();
- for(const mesh of meshes){
-  const geo=mesh.geometry;const src=geo.index?geo.toNonIndexed():geo;
-  const pos=src.getAttribute('position');if(!pos)continue;
-  const isGlass=GLASS_NAMES.has(mesh.name);const bucket={};let hit=0;
-  for(let i=0;i<pos.count;i+=3){
-   p.set((pos.getX(i)+pos.getX(i+1)+pos.getX(i+2))/3,(pos.getY(i)+pos.getY(i+1)+pos.getY(i+2))/3,(pos.getZ(i)+pos.getZ(i+1)+pos.getZ(i+2))/3);
-   mesh.localToWorld(p);
-   let key=null;
-   if(isGlass){for(const w of WIN_DEFS){if(inBoxF(p,w.box)){key=w.key;break;}}}
-   if(!key){for(const d of DOOR_DEFS){if(inBoxF(p,d.box)){key=d.key;break;}}}
-   if(key){if(!bucket[key])bucket[key]=[];bucket[key].push(i,i+1,i+2);hit++;}
-  }
-  if(hit)jobs.set(mesh,{src,pos,bucket});
- }
  for(const d of DOOR_DEFS){
   const pivot=new THREE.Group();pivot.position.set(d.pivot[0]*unitU,d.pivot[1]*unitU,d.pivot[2]*unitU);car.add(pivot);
   const holder=new THREE.Group();holder.position.set(-d.pivot[0]*unitU,-d.pivot[1]*unitU,-d.pivot[2]*unitU);pivot.add(holder);
-  partState[d.key]={pivot,holder,axis:d.axis,angle:d.angle,cur:0,open:false};
+  partState[d.key]={pivot,holder,axis:d.axis,angle:d.angle,cur:0,open:false,bufs:{},meshes:[]};
  }
  for(const w of WIN_DEFS){
   const d=DOOR_DEFS.find(x=>x.key===w.owner);const owner=partState[w.owner];if(!d||!owner)continue;
   const off=new THREE.Group();off.position.set(-d.pivot[0]*unitU,-d.pivot[1]*unitU,-d.pivot[2]*unitU);
-  owner.pivot.add(off);winState[w.key]={off,baseY:-d.pivot[1]*unitU,cur:0,open:false};
+  owner.pivot.add(off);winState[w.key]={off,baseY:-d.pivot[1]*unitU,cur:0,open:false,bufs:{},meshes:[]};
  }
- const M=new THREE.Matrix4();
- for(const [mesh,info] of jobs){
-  M.multiplyMatrices(invCar,mesh.matrixWorld);
-  const {src,pos,bucket}=info;
-  const mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];
-  const mat=mats[0]||new THREE.MeshStandardMaterial({color:0x8a8f96});
-  const removed=new Set();
-  for(const key in bucket){
-   const idx=bucket[key];
-   for(const i of idx){removed.add(i);removed.add(i+1);removed.add(i+2);}
-   const g=buildGeo(src,idx);g.applyMatrix4(M);
-   const nm=new THREE.Mesh(g,mat);nm.name=mesh.name+'__'+key;
-   const target=partState[key]?partState[key].holder:(winState[key]?winState[key].off:null);
-   if(target)target.add(nm);
+ let clippedTris=0,partTris=0;
+ for(const mesh of meshes){
+  const geo=mesh.geometry;
+  const src=geo.index?geo.toNonIndexed():geo;
+  const pos=src.getAttribute('position');if(!pos)continue;
+  const nor=src.getAttribute('normal'),uvA=src.getAttribute('uv');
+  const Mw=mesh.matrixWorld;
+  const invM=new THREE.Matrix4().copy(Mw).invert();
+  const nInvM=new THREE.Matrix3().getNormalMatrix(invM);
+  const nWorld=new THREE.Matrix3().getNormalMatrix(Mw);
+  const isGlass=GLASS_NAMES.has(mesh.name);
+  const boxes=isGlass?WIN_DEFS:DOOR_DEFS;
+  let anyHit=false;
+  const mb=new THREE.Box3().setFromObject(mesh);
+  for(let bi=0;bi<boxes.length;bi++){const b=boxes[bi];
+   if(mb.max.x>=b.box.x[0]&&mb.min.x<=b.box.x[1]&&mb.max.y>=b.box.y[0]&&mb.min.y<=b.box.y[1]&&mb.max.z>=b.box.z[0]&&mb.min.z<=b.box.z[1]){anyHit=true;break;}}
+  if(!anyHit)continue;
+  const body={pos:[],nor:[],uv:[]};
+  for(let i=0;i<pos.count;i+=3){
+   _v0.fromBufferAttribute(pos,i).applyMatrix4(Mw);
+   _v1.fromBufferAttribute(pos,i+1).applyMatrix4(Mw);
+   _v2.fromBufferAttribute(pos,i+2).applyMatrix4(Mw);
+   let hits=null;
+   for(let bi=0;bi<boxes.length;bi++){const b=boxes[bi];if(triBoxOverlap(_v0,_v1,_v2,b.box)){(hits||(hits=[])).push(b);}}
+   if(!hits){
+    for(let j=0;j<3;j++){
+     const vi=i+j;
+     body.pos.push(pos.getX(vi),pos.getY(vi),pos.getZ(vi));
+     if(nor)body.nor.push(nor.getX(vi),nor.getY(vi),nor.getZ(vi));else body.nor.push(0,1,0);
+     if(uvA)body.uv.push(uvA.getX(vi),uvA.getY(vi));else body.uv.push(0,0);
+    }
+    continue;
+   }
+   clippedTris++;
+   const poly=[];
+   const wv=[_v0,_v1,_v2];
+   for(let j=0;j<3;j++){
+    const vi=i+j;let n=null;
+    if(nor){_vt.set(nor.getX(vi),nor.getY(vi),nor.getZ(vi)).applyMatrix3(nWorld);if(_vt.lengthSq()>1e-12)_vt.normalize();n=[_vt.x,_vt.y,_vt.z];}
+    poly.push({p:[wv[j].x,wv[j].y,wv[j].z],n,u:uvA?[uvA.getX(vi),uvA.getY(vi)]:null});
+   }
+   for(const b of hits){
+    const inside=clipPoly(poly,b.planesIn);
+    if(!inside)continue;
+    const target=partState[b.key]||winState[b.key];
+    if(target){
+     let buf=target.bufs[mesh.uuid];
+     if(!buf)buf=target.bufs[mesh.uuid]={pos:[],nor:[],uv:[],material:Array.isArray(mesh.material)?mesh.material[0]:mesh.material};
+     emitPoly(buf,inside,invCar,nInvCar);partTris++;
+    }
+   }
+   let outside=poly;
+   for(const b of hits){outside=clipPoly(outside,b.planesOut);if(!outside)break;}
+   if(outside)emitPoly(body,outside,invM,nInvM);
   }
-  const rest=[];for(let i=0;i<pos.count;i++){if(!removed.has(i))rest.push(i);}
-  if(rest.length){mesh.geometry=buildGeo(src,rest);}
-  else{mesh.geometry=new THREE.BufferGeometry();mesh.visible=false;}
+  if(body.pos.length){
+   const g=makeGeo(body);
+   const nm=new THREE.Mesh(g,mesh.material);nm.name=mesh.name;
+   nm.position.copy(mesh.position);nm.quaternion.copy(mesh.quaternion);nm.scale.copy(mesh.scale);
+   nm.castShadow=mesh.castShadow;nm.receiveShadow=mesh.receiveShadow;
+   mesh.parent.add(nm);mesh.visible=false;mesh.userData.__replaced=true;
+  }else{mesh.visible=false;}
+  if(src!==geo)src.dispose();
  }
- // 切分后板件变为薄壳，统一双面渲染，避免从内侧看穿成空洞
- const seen=new Set();
- const fix=o=>{if(o.isMesh&&o.material&&!seen.has(o.material)){seen.add(o.material);o.material.side=THREE.DoubleSide;o.material.needsUpdate=true;}};
- for(const k in partState)partState[k].holder.traverse(fix);
- for(const k in winState)winState[k].off.traverse(fix);
+ const skinMat=(mat)=>{const c=mat.clone();c.side=THREE.DoubleSide;c.needsUpdate=true;return c;};
+ for(const k in partState){
+  const s=partState[k];
+  for(const id in s.bufs){const b=s.bufs[id];if(!b.pos.length)continue;
+   const m=new THREE.Mesh(makeGeo(b),skinMat(b.material));m.name='part_'+k;s.meshes.push(m);s.holder.add(m);}
+ }
+ for(const k in winState){
+  const s=winState[k];
+  for(const id in s.bufs){const b=s.bufs[id];if(!b.pos.length)continue;
+   const mat=skinMat(b.material);
+   if(mat.transparent){mat.opacity=Math.max(mat.opacity,0.45);mat.depthWrite=false;}
+   const m=new THREE.Mesh(makeGeo(b),mat);m.name='win_'+k;s.meshes.push(m);s.off.add(m);}
+ }
+ console.log('[parts] 裁剪三角形',clippedTris,'零件三角形',partTris);
 }
 function setDoor(key,open){
  const s=partState[key];if(!s)return false;s.open=!!open;
@@ -240,11 +322,12 @@ document.querySelectorAll('[data-win]').forEach(b=>b.addEventListener('click',()
 function applyLampGroup(group,on,color,intensity){for(const x of group){if(on){x.material.emissive.set(color);x.material.emissiveIntensity=intensity;x.material.emissiveMap=null;}else{x.material.emissive.copy(x.base);x.material.emissiveIntensity=x.intensity;x.material.emissiveMap=x.baseMap;}x.material.needsUpdate=true;}}
 function setLights(on){lightOn=on;applyLampGroup(frontLampMaterials,on,0xffffff,7.0);if(window.__headlightBeams)for(const beam of window.__headlightBeams)beam.spot.visible=on;const b=document.getElementById('light');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
 function setBrake(on){brakeOn=on;applyLampGroup(rearLampMaterials,on,0xff0000,1.8);const b=document.getElementById('brake');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
+function setReverseLight(on){reverseLightOn=!!on;applyLampGroup(reverseLampMaterials,reverseLightOn,0xffffff,2.6);const b=document.getElementById('reverse');if(b){b.textContent=reverseLightOn?'点亮':'关闭';b.classList.toggle('active',reverseLightOn);}}
 document.getElementById('light').addEventListener('click',()=>setLights(!lightOn));document.getElementById('brake').addEventListener('click',()=>setBrake(!brakeOn));
 function setSignal(side,on){if(side==='left')leftSignalOn=on;else rightSignalOn=on;const btn=document.getElementById(side==='left'?'leftSignal':'rightSignal');btn.textContent=on?'开启':'关闭';btn.classList.toggle('active',on);}
 function setHazard(on){hazardOn=on;if(on){leftSignalOn=false;rightSignalOn=false;setSignal('left',false);setSignal('right',false);}const b=document.getElementById('hazard');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
-document.getElementById('leftSignal').addEventListener('click',()=>{setHazard(false);setSignal('left',!leftSignalOn)});document.getElementById('rightSignal').addEventListener('click',()=>{setHazard(false);setSignal('right',!rightSignalOn)});document.getElementById('hazard').addEventListener('click',()=>setHazard(!hazardOn));function setView(v){const d=modelRadius*2.65;const poses={rightRear:[d*.92,d*.48,-d*1.12],rear:[0,d*.34,-d*1.45],rightSide:[d*1.55,d*.32,0]};camera.position.set(...(poses[v]||poses.rightRear));controls.target.set(0,modelRadius*.48,0);controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===v));}document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));document.getElementById('reset').addEventListener('click',()=>{setLights(false);setBrake(false);setSignal('left',false);setSignal('right',false);setHazard(false);setGear('P');setMotion(false);closeAllParts();setView('rightRear');});
-let selectedGear='D',motionOn=false,motionStart=0,baseCarZ=0;function setGear(g){selectedGear=g;document.querySelectorAll('[data-gear]').forEach(b=>b.classList.toggle('active',b.dataset.gear===g));if(g!=='D')setMotion(false);}
+document.getElementById('leftSignal').addEventListener('click',()=>{setHazard(false);setSignal('left',!leftSignalOn)});document.getElementById('rightSignal').addEventListener('click',()=>{setHazard(false);setSignal('right',!rightSignalOn)});document.getElementById('hazard').addEventListener('click',()=>setHazard(!hazardOn));function setView(v){const d=modelRadius*2.65;const poses={rightRear:[d*.92,d*.48,-d*1.12],rear:[0,d*.34,-d*1.45],rightSide:[d*1.55,d*.32,0]};camera.position.set(...(poses[v]||poses.rightRear));controls.target.set(0,modelRadius*.48,0);controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===v));}document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));document.getElementById('reset').addEventListener('click',()=>{setLights(false);setBrake(false);setReverseLight(false);setSignal('left',false);setSignal('right',false);setHazard(false);setGear('P');setMotion(false);closeAllParts();setView('rightRear');});
+let selectedGear='D',motionOn=false,motionStart=0,baseCarZ=0;function setGear(g){selectedGear=g;document.querySelectorAll('[data-gear]').forEach(b=>b.classList.toggle('active',b.dataset.gear===g));if(g!=='D')setMotion(false);setReverseLight(g==='R');}
 function setMotion(on){motionOn=!!on&&selectedGear==='D';const b=document.getElementById('motion');b.textContent=motionOn?'开启':'关闭';b.classList.toggle('active',motionOn);if(car){baseCarZ=car.position.z;motionStart=performance.now();}}
 document.querySelectorAll('[data-gear]').forEach(b=>b.addEventListener('click',()=>setGear(b.dataset.gear)));document.getElementById('motion').addEventListener('click',()=>setMotion(!motionOn));
 const blinkClock=new THREE.Clock();function animate(){requestAnimationFrame(animate);if(car&&motionOn){const t=(performance.now()-motionStart)/1000;car.position.z=baseCarZ+Math.sin(t*1.8)*.035;}else if(car){car.position.z=baseCarZ;}const blink= Math.floor(blinkClock.elapsedTime*1.5)%2===0;const active=hazardOn||leftSignalOn||rightSignalOn;const lv=!!(leftSignalOn||hazardOn)&&blink,rv=!!(rightSignalOn||hazardOn)&&blink;applyLampGroup(leftIndicatorMaterials,lv,0xffb000,4.2);applyLampGroup(rightIndicatorMaterials,rv,0xffb000,4.2);for(const m of leftIndicatorMeshes)m.visible=lv;for(const m of rightIndicatorMeshes)m.visible=rv;tickParts();controls.update();renderer.render(scene,camera)}animate();window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.setSize(innerWidth,innerHeight)});

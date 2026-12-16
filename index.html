@@ -10,12 +10,35 @@
 /* 右后方概念界面布局 */
 .panel{position:absolute;z-index:4;background:linear-gradient(145deg,rgba(24,34,48,.92),rgba(10,16,25,.86));border:1px solid rgba(154,174,198,.28);border-radius:18px;box-shadow:0 12px 36px #0005;backdrop-filter:blur(14px);padding:13px}.panel-title{font-size:13px;font-weight:650;color:#eaf2fb;margin-bottom:10px;letter-spacing:.4px}.left-panel{left:18px;top:25%;width:164px}.right-panel{right:18px;top:21%;width:178px}.panel button,.bottom-panel button{border:1px solid #526273;background:linear-gradient(145deg,#263446,#1a2634);color:#edf4fb;border-radius:12px;padding:9px 10px;font-size:12px}.panel button.active,.bottom-panel button.active{background:#087cff;border-color:#58b4ff;box-shadow:0 0 14px #087cff88;color:white}.panel button:disabled{opacity:.38}.control-row{display:grid;grid-template-columns:1fr 1fr;gap:7px}.light-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #ffffff18;font-size:12px}.light-row:last-child{border:0}.light-row button{min-width:65px}.bottom-panel{position:absolute;z-index:4;bottom:18px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:18px;background:#111c28eF;border:1px solid #526273;backdrop-filter:blur(14px);box-shadow:0 12px 36px #0006}.bottom-group{display:flex;align-items:center;gap:6px}.bottom-label{font-size:12px;color:#dbe7f3;margin-right:3px;white-space:nowrap}.bottom-panel button{min-width:38px;padding:9px 12px}.bottom-panel .drive{min-width:52px}.bottom-panel .tiny{font-size:11px;padding:8px}.hint{bottom:100px}.controls{display:none!important}
 @media(max-width:700px){.left-panel{left:8px;top:22%;width:132px;padding:9px}.right-panel{right:8px;top:20%;width:142px;padding:9px}.panel-title{font-size:11px;margin-bottom:6px}.light-row{font-size:10px;padding:5px 0}.panel button{font-size:10px;padding:7px 6px}.bottom-panel{bottom:9px;width:calc(100% - 14px);justify-content:space-between;gap:4px;padding:8px 6px}.bottom-label{font-size:10px}.bottom-panel button{padding:8px 9px;min-width:32px;font-size:11px}.bottom-panel .tiny{font-size:10px;padding:7px 6px}.hint{bottom:70px;font-size:10px}.modeltag{display:none}}
-@media(max-width:700px){header{top:14px;left:14px;right:14px}.brand{font-size:18px}.modeltag{top:68px;left:14px}.hint{bottom:92px;font-size:11px}.controls{bottom:10px;gap:5px;padding:6px}.controls button{padding:8px 9px;font-size:11px}#notice{bottom:70px}}
+@media(max-width:700px){header{top:14px;left:14px;right:14px}.brand{font-size:18px}.modeltag{top:68px;left:14px}.controls{bottom:10px;gap:5px;padding:6px}.controls button{padding:8px 9px;font-size:11px}}
+/* 竖屏/窄屏：面板收起为两个圆按钮，避免遮挡车身 */
+.panel-toggles{display:none;position:absolute;z-index:6;right:9px;top:78px;flex-direction:column;gap:9px}
+.panel-toggles button{width:48px;height:48px;border-radius:16px;border:1px solid #56687b;background:linear-gradient(145deg,#26374a,#16202c);color:#eaf2f9;font-size:12px;line-height:1.15;box-shadow:0 6px 18px #0007}
+.panel-toggles button.active{background:#087cff;border-color:#58b4ff;color:#fff}
+@media(max-width:760px){
+ header{top:12px;left:12px;right:12px}
+ .brand{font-size:17px}.sub{font-size:11px}.status{font-size:10px;padding:6px 9px;max-width:52%}
+ .panel-toggles{display:flex}
+ .left-panel,.right-panel{display:none;top:auto;bottom:74px;width:calc(100% - 18px);max-height:46vh;overflow:auto;padding:11px}
+ .left-panel{left:9px;right:9px}.right-panel{left:9px;right:9px}
+ .left-panel.show,.right-panel.show{display:block;z-index:7}
+ .panel-title{font-size:12px;margin-bottom:7px}
+ .light-row{font-size:12px;padding:6px 0}
+ .control-row{grid-template-columns:1fr 1fr 1fr 1fr}
+ .panel button{font-size:11px;padding:8px 4px}
+ .hint{display:none}
+ #notice{font-size:10px;bottom:66px;line-height:1.35;left:10px;right:10px}
+ .bottom-panel{overflow-x:auto;bottom:8px;width:calc(100% - 12px);gap:3px;padding:7px 5px}
+ .bottom-label{font-size:9px}
+ .bottom-panel button{padding:7px 6px;min-width:26px;font-size:10px}
+ .bottom-panel .drive{min-width:30px}
+ .bottom-panel .tiny{font-size:9px;padding:6px 4px}
+}
 </style>
 </head>
 <body><div class="app">
 <header><div><div class="brand">我的车</div><div class="sub">2024 BYD Tang · 3D模型适配测试</div></div><div class="status" id="status">正在初始化 3D 引擎…</div></header>
-<div class="modeltag">当前资源：2024 BYD Tang（新模型）</div><div id="stage"></div>
+<div class="modeltag">当前资源：2024 BYD Tang（新模型）</div><div class="panel-toggles"><button id="tglLights">灯光</button><button id="tglDoors">车门<br>车窗</button></div><div id="stage"></div>
 <div class="hint">单指拖动旋转 · 双指缩放 · 右后方默认视角</div><div id="notice">灯光 / 车门 / 车窗 / 尾门 / 前机舱均可操作；挡位与动态为界面模拟</div><div id="errorbox"></div>
 <section class="panel left-panel"><div class="panel-title">灯光控制</div>
 <div class="light-row"><span>大灯</span><button id="light">关闭</button></div>
@@ -129,7 +152,7 @@ status.textContent='正在下载并解析唐模型…';loader.load('./2024_byd_t
  for(const [name,label] of signalTargets){const target=car.getObjectByName(name);if(target){indicatorCount+=splitSignalMesh(target,label);}else{console.warn('未找到转向灯网格：',name);}}
 
  try{buildMovableParts(car,scale);}catch(err2){console.warn('车身可动件切分失败',err2);}
- status.textContent='唐模型加载成功 · '+(car.children.length)+' 组部件';document.getElementById('errorbox').style.display='none';document.getElementById('notice').textContent='右后视角已就位；开启大灯后，左右前照灯向车头前方及地面投射光束。转向灯覆盖后视镜与尾灯带（主灯条+饰条+端头）。挡位/动态为界面模拟。';
+ status.textContent='唐模型加载成功 · '+(car.children.length)+' 组部件 · 精确裁剪版';document.getElementById('errorbox').style.display='none';document.getElementById('notice').textContent='右后视角已就位；开启大灯后，左右前照灯向车头前方及地面投射光束。转向灯覆盖后视镜与尾灯带（主灯条+饰条+端头）。挡位/动态为界面模拟。';
 },p=>{if(p.total>0)status.textContent='车模下载中 '+Math.min(99,Math.floor(p.loaded/p.total*100))+'%';else status.textContent='正在下载车模…';},e=>{console.error(e);window.__show3DError('GLB 加载失败：'+(e&&e.message||'网络或模型解析错误')+'；请求地址：'+new URL('./2024_byd_tang.glb',location.href).href)});
 
 /* ================= 车身可动件：几何切分 + 铰链旋转 / 车窗升降 ================= */
@@ -316,6 +339,12 @@ function tickParts(){
  for(const k in partState){const s=partState[k];const tgt=s.open?s.angle:0;s.cur+=(tgt-s.cur)*0.16;if(Math.abs(tgt-s.cur)<1e-4)s.cur=tgt;s.pivot.rotation[s.axis]=s.cur;}
  for(const k in winState){const s=winState[k];const tgt=s.open?-0.40:0;s.cur+=(tgt-s.cur)*0.18;if(Math.abs(tgt-s.cur)<1e-4)s.cur=tgt;s.off.position.y=s.baseY+s.cur*unitU;}
 }
+(function(){
+ const L=document.querySelector('.left-panel'),R=document.querySelector('.right-panel');
+ const bl=document.getElementById('tglLights'),bd=document.getElementById('tglDoors');
+ bl.addEventListener('click',()=>{const on=!L.classList.contains('show');L.classList.toggle('show',on);R.classList.remove('show');bd.classList.remove('active');bl.classList.toggle('active',on);});
+ bd.addEventListener('click',()=>{const on=!R.classList.contains('show');R.classList.toggle('show',on);L.classList.remove('show');bl.classList.remove('active');bd.classList.toggle('active',on);});
+})();
 document.querySelectorAll('[data-door]').forEach(b=>b.addEventListener('click',()=>{const s=partState[b.dataset.door];if(s)setDoor(b.dataset.door,!s.open);}));
 document.querySelectorAll('[data-win]').forEach(b=>b.addEventListener('click',()=>{const s=winState[b.dataset.win];if(s)setWindow(b.dataset.win,!s.open);}));
 
@@ -326,7 +355,7 @@ function setReverseLight(on){reverseLightOn=!!on;applyLampGroup(reverseLampMater
 document.getElementById('light').addEventListener('click',()=>setLights(!lightOn));document.getElementById('brake').addEventListener('click',()=>setBrake(!brakeOn));
 function setSignal(side,on){if(side==='left')leftSignalOn=on;else rightSignalOn=on;const btn=document.getElementById(side==='left'?'leftSignal':'rightSignal');btn.textContent=on?'开启':'关闭';btn.classList.toggle('active',on);}
 function setHazard(on){hazardOn=on;if(on){leftSignalOn=false;rightSignalOn=false;setSignal('left',false);setSignal('right',false);}const b=document.getElementById('hazard');b.textContent=on?'开启':'关闭';b.classList.toggle('active',on);}
-document.getElementById('leftSignal').addEventListener('click',()=>{setHazard(false);setSignal('left',!leftSignalOn)});document.getElementById('rightSignal').addEventListener('click',()=>{setHazard(false);setSignal('right',!rightSignalOn)});document.getElementById('hazard').addEventListener('click',()=>setHazard(!hazardOn));function setView(v){const d=modelRadius*2.65;const poses={rightRear:[d*.92,d*.48,-d*1.12],rear:[0,d*.34,-d*1.45],rightSide:[d*1.55,d*.32,0]};camera.position.set(...(poses[v]||poses.rightRear));controls.target.set(0,modelRadius*.48,0);controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===v));}document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));document.getElementById('reset').addEventListener('click',()=>{setLights(false);setBrake(false);setReverseLight(false);setSignal('left',false);setSignal('right',false);setHazard(false);setGear('P');setMotion(false);closeAllParts();setView('rightRear');});
+document.getElementById('leftSignal').addEventListener('click',()=>{setHazard(false);setSignal('left',!leftSignalOn)});document.getElementById('rightSignal').addEventListener('click',()=>{setHazard(false);setSignal('right',!rightSignalOn)});document.getElementById('hazard').addEventListener('click',()=>setHazard(!hazardOn));function setView(v){const portrait=innerWidth<innerHeight&&innerWidth<760;const d=modelRadius*(portrait?3.15:2.65);const poses={rightRear:[d*.92,d*.48,-d*1.12],rear:[0,d*.34,-d*1.45],rightSide:[d*1.55,d*.32,0]};camera.position.set(...(poses[v]||poses.rightRear));controls.target.set(0,modelRadius*.48,0);controls.update();document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===v));}document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.view)));document.getElementById('reset').addEventListener('click',()=>{setLights(false);setBrake(false);setReverseLight(false);setSignal('left',false);setSignal('right',false);setHazard(false);setGear('P');setMotion(false);closeAllParts();setView('rightRear');});
 let selectedGear='D',motionOn=false,motionStart=0,baseCarZ=0;function setGear(g){selectedGear=g;document.querySelectorAll('[data-gear]').forEach(b=>b.classList.toggle('active',b.dataset.gear===g));if(g!=='D')setMotion(false);setReverseLight(g==='R');}
 function setMotion(on){motionOn=!!on&&selectedGear==='D';const b=document.getElementById('motion');b.textContent=motionOn?'开启':'关闭';b.classList.toggle('active',motionOn);if(car){baseCarZ=car.position.z;motionStart=performance.now();}}
 document.querySelectorAll('[data-gear]').forEach(b=>b.addEventListener('click',()=>setGear(b.dataset.gear)));document.getElementById('motion').addEventListener('click',()=>setMotion(!motionOn));

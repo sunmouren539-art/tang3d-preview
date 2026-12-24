@@ -770,18 +770,22 @@
      哪个大块都不包的零碎合成一块。最多 MAX_PIECES 块（多了按大小留，车机上每多一块就多画一次）。拆出来的零件挂在原来的节点下面，名字是原名 + 编号（大的在前）。
      只拆"占了大半辆车"的网格（面数占三成以上、长度占一半以上）：本来就分好零件的车模不动。带骨骼、形变、扩展的不拆 */
   var MAX_PIECES = 60;
-  /** 拆分粒度三档。coarse = 原来那套（焊接顶点、小块并进包住它的大块）；
+  /** 拆分粒度四档。coarse = 原来那套（焊接顶点、小块并进包住它的大块）；
      medium = 不焊接、小块还是并进大块，但大块门槛更低、块数更多；
-     fine = 不焊接、小块各自成零件，挂在包住它的大块下面（列表里展开能单独选，点大块仍是整组） */
+     fine = 不焊接、小块各自成零件，挂在包住它的大块下面（列表里展开能单独选，点大块仍是整组）；
+     ultra = 极细：每个连在一起的壳体直接就是一个零件（不吞并、不合并"零碎"、不按面数丢小件），
+             已经分好网格的车模也逐网格把内部壳体拆开，拆到模型本身能达到的最小零件 */
   var SPLIT_LEVELS = [
     { key: 'coarse', name: '粗', weld: true, big: 0.1, max: 60, keepSmall: false, maxSmall: 0 },
     { key: 'medium', name: '中', weld: false, big: 0.06, max: 140, keepSmall: false, maxSmall: 0 },
-    { key: 'fine', name: '细', weld: false, big: 0.04, max: 220, keepSmall: true, maxSmall: 900 }
+    { key: 'fine', name: '细', weld: false, big: 0.04, max: 300, keepSmall: true, maxSmall: 3000 },
+    { key: 'ultra', name: '极细', weld: false, big: 0.02, max: 0, keepSmall: true, maxSmall: 0, allShells: true }
   ];
   var splitLevel = 0;
   function setSplitLevel(l) { splitLevel = Math.max(0, Math.min(SPLIT_LEVELS.length - 1, l | 0)); }
   function getSplitLevel() { return splitLevel; }
   function pieces(json, views) {
+    var L = SPLIT_LEVELS[splitLevel] || SPLIT_LEVELS[0];
     var W = worlds(json), uses = {}, total = count(json).tris, sceneLen = 0, cand = [];
     (json.nodes || []).forEach(function (n) { if (n.mesh !== undefined) uses[n.mesh] = (uses[n.mesh] || 0) + 1; });
     var ext = function (a) { return a && Array.isArray(a.min) && Array.isArray(a.max) && a.min.length === 3 ? [a.max[0] - a.min[0], a.max[1] - a.min[1], a.max[2] - a.min[2]] : null; };
@@ -800,7 +804,9 @@
         for (var k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], a.min[k]); hi[k] = Math.max(hi[k], a.max[k]); }
       });
       var sc = Math.sqrt(W[mi][0] * W[mi][0] + W[mi][1] * W[mi][1] + W[mi][2] * W[mi][2]);
-      if (ok && tris >= 5000 && tris >= 0.3 * total && Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * sc >= 0.5 * sceneLen) cand.push({ mi: mi, node: node });
+      var bigMesh = tris >= 5000 && tris >= 0.3 * total && Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * sc >= 0.5 * sceneLen;
+      // 极细档：不再只挑"整车一个网格"，每个网格内部的独立壳体都拆开
+      if (ok && (L.allShells ? tris >= 12 : bigMesh)) cand.push({ mi: mi, node: node });
     });
     cand.forEach(function (c) { splitMesh(json, views, c.mi, c.node); });
   }
@@ -850,40 +856,48 @@
     var D = diag({ lo: lo, hi: hi }), m = 0.02 * D, rest = { n: 0, rest: true };
     var vol = function (o) { return (o.hi[0] - o.lo[0] + m) * (o.hi[1] - o.lo[1] + m) * (o.hi[2] - o.lo[2] + m); };
     var inside = function (o, b) { return b.lo[0] - m <= o.lo[0] && b.lo[1] - m <= o.lo[1] && b.lo[2] - m <= o.lo[2] && b.hi[0] + m >= o.hi[0] && b.hi[1] + m >= o.hi[1] && b.hi[2] + m >= o.hi[2]; };
-    var big = list.filter(function (o) { return diag(o) >= L.big * D; });
-    // 大块被另一个（不是整车那么大的）大块包住：并进去（轮毂并进轮胎成一个车轮、门内饰并进车门）；整车外壳不吞别的大块（不然门也被吞了）
-    big.sort(function (a, b) { return vol(a) - vol(b); });
-    big.forEach(function (o) {
-      var best = null;
-      big.forEach(function (b) { if (b !== o && diag(b) < 0.5 * D && vol(b) > vol(o) && inside(o, b) && (!best || vol(b) < vol(best))) best = b; });
-      if (best) o.into = best;
-    });
-    var root = function (o) { while (o.into) o = o.into; return o; };
-    var heads = big.filter(function (o) { return !o.into; });
-    heads.forEach(function (o) { o.tris = 0; });
-    big.forEach(function (o) { root(o).tris += o.n; });
-    heads.sort(function (a, b) { return b.tris - a.tris; }); // 多了按面数（细节）留：车轮小但面多，留得住
-    if (heads.length > MAXP) heads.slice(MAXP).forEach(function (o) { o.into = rest; });
-    heads = heads.slice(0, MAXP);
-    if (heads.length < 3) return; // 拆出来不到 3 块：没意思
-    big.forEach(function (o) { var r = root(o); o.to = r === rest ? rest : r; });
-    list.forEach(function (o) { // 小块跟着包住它的最小的那块；哪个都不包的进"零碎"
-      if (o.to) return;
-      var best = null;
-      heads.forEach(function (b) { if (inside(o, b) && (!best || vol(b) < vol(best))) best = b; });
-      o.to = best || rest;
-    });
-    // 细拆：小块各自成零件，挂在包住它的大块下面（点大块还是整组，展开能单独选某一块）；太多就只留面数多的
-    var smalls = [];
-    if (KEEP) {
-      smalls = list.filter(function (o) { return o.to !== rest && heads.indexOf(o) < 0 && !o.into; });
-      smalls.sort(function (a, b) { return b.n - a.n; });
-      if (smalls.length > L.maxSmall) smalls = smalls.slice(0, L.maxSmall);
-      smalls.forEach(function (o, i) { o.small = true; o.sname = '小件' + (i + 1); });
+    var groups;
+    if (L.allShells) {
+      // 极细：不吞并任何块、不合并"零碎"、不按面数截断，每个连通壳体就是一个零件
+      if (list.length < 3) return;
+      list.forEach(function (o, i) { o.small = true; o.sname = '零件' + (i + 1); });
+      groups = list;
+    } else {
+      var big = list.filter(function (o) { return diag(o) >= L.big * D; });
+      // 大块被另一个（不是整车那么大的）大块包住：并进去（轮毂并进轮胎成一个车轮、门内饰并进车门）；整车外壳不吞别的大块（不然门也被吞了）
+      big.sort(function (a, b) { return vol(a) - vol(b); });
+      big.forEach(function (o) {
+        var best = null;
+        big.forEach(function (b) { if (b !== o && diag(b) < 0.5 * D && vol(b) > vol(o) && inside(o, b) && (!best || vol(b) < vol(best))) best = b; });
+        if (best) o.into = best;
+      });
+      var root = function (o) { while (o.into) o = o.into; return o; };
+      var heads = big.filter(function (o) { return !o.into; });
+      heads.forEach(function (o) { o.tris = 0; });
+      big.forEach(function (o) { root(o).tris += o.n; });
+      heads.sort(function (a, b) { return b.tris - a.tris; }); // 多了按面数（细节）留：车轮小但面多，留得住
+      if (heads.length > MAXP) heads.slice(MAXP).forEach(function (o) { o.into = rest; });
+      heads = heads.slice(0, MAXP);
+      if (heads.length < 3) return; // 拆出来不到 3 块：没意思
+      big.forEach(function (o) { var r = root(o); o.to = r === rest ? rest : r; });
+      list.forEach(function (o) { // 小块跟着包住它的最小的那块；哪个都不包的进"零碎"
+        if (o.to) return;
+        var best = null;
+        heads.forEach(function (b) { if (inside(o, b) && (!best || vol(b) < vol(best))) best = b; });
+        o.to = best || rest;
+      });
+      // 细拆：小块各自成零件，挂在包住它的大块下面（点大块还是整组，展开能单独选某一块）；太多就只留面数多的
+      var smalls = [];
+      if (KEEP) {
+        smalls = list.filter(function (o) { return o.to !== rest && heads.indexOf(o) < 0 && !o.into; });
+        smalls.sort(function (a, b) { return b.n - a.n; });
+        if (L.maxSmall > 0 && smalls.length > L.maxSmall) smalls = smalls.slice(0, L.maxSmall);
+        smalls.forEach(function (o, i) { o.small = true; o.sname = '小件' + (i + 1); });
+      }
+      var big0 = big;
+      big = heads;
+      groups = big.concat(list.some(function (o) { return o.to === rest; }) || big0.some(function (o) { return o.to === rest; }) ? [rest] : []).concat(smalls);
     }
-    var big0 = big;
-    big = heads;
-    var groups = big.concat(list.some(function (o) { return o.to === rest; }) || big0.some(function (o) { return o.to === rest; }) ? [rest] : []).concat(smalls);
     groups.forEach(function (g) { g.tri = prims.map(function () { return []; }); });
     prims.forEach(function (x, pi) {
       for (var t = 0; t < x.ind.length; t += 3) {

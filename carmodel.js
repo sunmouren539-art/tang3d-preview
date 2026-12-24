@@ -93,6 +93,15 @@
     if (Array.isArray(c.paintKeep)) o.paintKeep = c.paintKeep.filter(function (k) { return MAPS.indexOf(k) >= 0; });
     if (typeof c.name === 'string') o.name = c.name.slice(0, 60);
     if (typeof c.credit === 'string') o.credit = c.credit.slice(0, 120);
+    // 逐零件自定义名字（mid → 名字）：导入时保留，重新导入和上车机都能看到
+    if (c.names && typeof c.names === 'object' && !Array.isArray(c.names)) {
+      var nm = {};
+      Object.keys(c.names).forEach(function (k) {
+        var v = c.names[k];
+        if (typeof v === 'string' && v.trim()) nm[k] = v.trim().slice(0, 40);
+      });
+      if (Object.keys(nm).length) o.names = nm;
+    }
     var roles = MAT_ROLES.concat(cpRoles(c));
     var m = c.mats && typeof c.mats === 'object' ? c.mats : {}, p = c.parts && typeof c.parts === 'object' ? c.parts : {};
     roles.forEach(function (k) { if (m[k]) o.mats[k] = refs(m[k]); });

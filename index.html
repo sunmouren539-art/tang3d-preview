@@ -108,7 +108,11 @@
     </div>
   </div>
   <div class="busy" id="busy"><div><b id="busyTitle">正在导入车模</b><span id="busyStep"></span><i class="busy-bar" id="busyBar"><i></i></i>
-    <p class="busy-q" id="busyQ"></p><div class="acts busy-acts"><button type="button" class="act pri" id="busyYes">简化（推荐）</button><button type="button" class="act" id="busyNo">保持原样</button></div></div></div>
+    <p class="busy-q" id="busyQ"></p>
+    <div class="busy-split" id="busySplit" hidden><span class="set-lb">拆分粒度<small>整车一个网格的车模，按连在一起的面拆成零件</small></span>
+      <div class="acts" id="busySplitActs"></div>
+      <div class="trow-tip" id="busySplitTip"></div></div>
+    <div class="acts busy-acts"><button type="button" class="act pri" id="busyYes">简化（推荐）</button><button type="button" class="act" id="busyNo">保持原样</button></div></div></div>
   <div class="toast" id="toast"></div>
   <input type="file" id="fileModel" multiple hidden>
   <input type="file" id="fileBg" hidden>

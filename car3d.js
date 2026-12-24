@@ -318,7 +318,7 @@
     modelObj = model;
     var d = model.userData.d3, pc = c.parts || {};
     var mrefs = function (r) { return D3Model.meshRefs(d, r); }, mats = function (k) { return D3Model.matRefs(d, c.mats && c.mats[k]); };
-    var hidden = mrefs(c.hide);
+    var hidden = mrefs(c.hide).concat(mrefs(c.remove)); // 删掉的零件在预览里也先藏起来（导出时才真正去掉）
     hidden.forEach(function (m) { m.visible = false; });
     // ---- 摆正：先竖过来（按 z / x 朝上导出的模型），再转车头；缩放（车长或者直接给倍数），水平居中、贴地；车头朝 +z，左边是 +x ----
     model.rotation.set((c.rotX || 0) * DEG, (c.rotY || 0) * DEG, (c.rotZ || 0) * DEG, 'YXZ');

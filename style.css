@@ -12,8 +12,8 @@ body {
   -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
 }
 /* 细体数字（Outfit，OFL，只截了数字、冒号、百分号这些） */
-@font-face { font-family: "D3Num"; font-weight: 300; src: url("outfit-digits-300.woff2") format("woff2"); unicode-range: U+20, U+25, U+2B-3A; }
-@font-face { font-family: "D3Num"; font-weight: 500; src: url("outfit-digits-500.woff2") format("woff2"); unicode-range: U+20, U+25, U+2B-3A; }
+@font-face { font-family: "D3Num"; font-weight: 300; src: url("assets/fonts/outfit-digits-300.woff2") format("woff2"); unicode-range: U+20, U+25, U+2B-3A; }
+@font-face { font-family: "D3Num"; font-weight: 500; src: url("assets/fonts/outfit-digits-500.woff2") format("woff2"); unicode-range: U+20, U+25, U+2B-3A; }
 .st b, .tp b, .c-speed b { font-family: "D3Num", "MiSans", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; font-variant-numeric: tabular-nums; }
 
 /* ===== 外壳：两页排成一条（main.js 按像素平移），当前页里：背景 → 3D 画布 → 文字 ===== */
@@ -547,3 +547,10 @@ button.tfold.open::before { transform: rotate(90deg); }
 .ci-row b.warn { color: #ffb547; }
 .ci-wait { margin: .4rem .06rem; font-size: .24rem; color: rgba(238, 241, 246, .6); }
 .ci-note { margin-top: .2rem; }
+
+/* 导入时选拆分粒度 */
+.busy-split { margin: 10px 0 4px; text-align: left; }
+.busy-split .set-lb { display: block; font-size: 13px; margin-bottom: 6px; }
+.busy-split .set-lb small { display: block; opacity: .7; font-weight: 400; margin-top: 2px; }
+.busy-split .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.busy-split .trow-tip { font-size: 12px; opacity: .75; margin-top: 8px; line-height: 1.5; }

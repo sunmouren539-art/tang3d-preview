@@ -82,6 +82,7 @@
   function sanitize(c) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
     var o = { v: 1, rotX: quarter(c.rotX), rotY: quarter(c.rotY), rotZ: quarter(c.rotZ), hide: refs(c.hide), mats: {}, parts: {} };
+    if (Array.isArray(c.remove)) { var rm = refs(c.remove); if (rm.length) o.remove = rm; } // 删掉的零件（导出时真正去掉）
     [['length', 0.5, 30], ['scale', 1e-6, 1e6], ['exposure', 0.3, 3], ['env', 0, 5], ['paintAo', 0, 1], ['winDrop', 0, 2], ['wheelR', 0.05, 2], ['labelOut', 0, 3]].forEach(function (k) {
       var v = num(c[k[0]], k[1], k[2]); if (v !== undefined) o[k[0]] = v;
     });
@@ -769,6 +770,17 @@
      哪个大块都不包的零碎合成一块。最多 MAX_PIECES 块（多了按大小留，车机上每多一块就多画一次）。拆出来的零件挂在原来的节点下面，名字是原名 + 编号（大的在前）。
      只拆"占了大半辆车"的网格（面数占三成以上、长度占一半以上）：本来就分好零件的车模不动。带骨骼、形变、扩展的不拆 */
   var MAX_PIECES = 60;
+  /** 拆分粒度三档。coarse = 原来那套（焊接顶点、小块并进包住它的大块）；
+     medium = 不焊接、小块还是并进大块，但大块门槛更低、块数更多；
+     fine = 不焊接、小块各自成零件，挂在包住它的大块下面（列表里展开能单独选，点大块仍是整组） */
+  var SPLIT_LEVELS = [
+    { key: 'coarse', name: '粗', weld: true, big: 0.1, max: 60, keepSmall: false, maxSmall: 0 },
+    { key: 'medium', name: '中', weld: false, big: 0.06, max: 140, keepSmall: false, maxSmall: 0 },
+    { key: 'fine', name: '细', weld: false, big: 0.04, max: 220, keepSmall: true, maxSmall: 900 }
+  ];
+  var splitLevel = 0;
+  function setSplitLevel(l) { splitLevel = Math.max(0, Math.min(SPLIT_LEVELS.length - 1, l | 0)); }
+  function getSplitLevel() { return splitLevel; }
   function pieces(json, views) {
     var W = worlds(json), uses = {}, total = count(json).tris, sceneLen = 0, cand = [];
     (json.nodes || []).forEach(function (n) { if (n.mesh !== undefined) uses[n.mesh] = (uses[n.mesh] || 0) + 1; });
@@ -793,6 +805,7 @@
     cand.forEach(function (c) { splitMesh(json, views, c.mi, c.node); });
   }
   function splitMesh(json, views, mi, node) {
+    var L = SPLIT_LEVELS[splitLevel] || SPLIT_LEVELS[0], MAXP = L.max, KEEP = L.keepSmall;
     var mesh = json.meshes[mi], prims = [], nv = 0, i, k;
     // 所有图元的顶点接在一起焊接（同一个网格坐标系相同）：不同颜色 / 材质的零件挨着也算连在一起（门板和窗框）
     for (i = 0; i < mesh.primitives.length; i++) {
@@ -809,12 +822,14 @@
     }
     var all = new Float32Array(nv * 3);
     prims.forEach(function (x) { all.set(x.pos, x.base * 3); });
-    var w = weld(all), par = new Int32Array(w.n);
-    for (i = 0; i < w.n; i++) par[i] = i;
+    // 粗拆才焊接：有些车模把不相干的零件放在同一批顶点上（顶点重合但没连面），焊了就把后视镜、把手、转向灯全粘进车身
+    var wid = L.weld ? weld(all).id : null, par = new Int32Array(wid ? wid.length : nv);
+    for (i = 0; i < par.length; i++) par[i] = i;
     var find = function (x) { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+    var vid = function (b, v) { return wid ? wid[b + v] : b + v; };
     prims.forEach(function (x) {
       for (var t = 0; t < x.ind.length; t += 3) {
-        var a = find(w.id[x.base + x.ind[t]]), b = find(w.id[x.base + x.ind[t + 1]]), c = find(w.id[x.base + x.ind[t + 2]]);
+        var a = find(vid(x.base, x.ind[t])), b = find(vid(x.base, x.ind[t + 1])), c = find(vid(x.base, x.ind[t + 2]));
         if (b !== a) par[b] = a;
         if (c !== a && c !== b) par[find(c)] = a;
       }
@@ -823,7 +838,7 @@
     var comp = {}, list = [];
     prims.forEach(function (x) {
       for (var t = 0; t < x.ind.length; t += 3) {
-        var r = find(w.id[x.base + x.ind[t]]), o = comp[r];
+        var r = find(vid(x.base, x.ind[t])), o = comp[r];
         if (!o) { o = comp[r] = { n: 0, lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity], to: null }; list.push(o); }
         o.n++;
         for (var j = 0; j < 3; j++) { var v = x.ind[t + j] * 3; for (var q = 0; q < 3; q++) { var c = x.pos[v + q]; if (c < o.lo[q]) o.lo[q] = c; if (c > o.hi[q]) o.hi[q] = c; } }
@@ -835,7 +850,7 @@
     var D = diag({ lo: lo, hi: hi }), m = 0.02 * D, rest = { n: 0, rest: true };
     var vol = function (o) { return (o.hi[0] - o.lo[0] + m) * (o.hi[1] - o.lo[1] + m) * (o.hi[2] - o.lo[2] + m); };
     var inside = function (o, b) { return b.lo[0] - m <= o.lo[0] && b.lo[1] - m <= o.lo[1] && b.lo[2] - m <= o.lo[2] && b.hi[0] + m >= o.hi[0] && b.hi[1] + m >= o.hi[1] && b.hi[2] + m >= o.hi[2]; };
-    var big = list.filter(function (o) { return diag(o) >= 0.1 * D; });
+    var big = list.filter(function (o) { return diag(o) >= L.big * D; });
     // 大块被另一个（不是整车那么大的）大块包住：并进去（轮毂并进轮胎成一个车轮、门内饰并进车门）；整车外壳不吞别的大块（不然门也被吞了）
     big.sort(function (a, b) { return vol(a) - vol(b); });
     big.forEach(function (o) {
@@ -848,8 +863,8 @@
     heads.forEach(function (o) { o.tris = 0; });
     big.forEach(function (o) { root(o).tris += o.n; });
     heads.sort(function (a, b) { return b.tris - a.tris; }); // 多了按面数（细节）留：车轮小但面多，留得住
-    if (heads.length > MAX_PIECES) heads.slice(MAX_PIECES).forEach(function (o) { o.into = rest; });
-    heads = heads.slice(0, MAX_PIECES);
+    if (heads.length > MAXP) heads.slice(MAXP).forEach(function (o) { o.into = rest; });
+    heads = heads.slice(0, MAXP);
     if (heads.length < 3) return; // 拆出来不到 3 块：没意思
     big.forEach(function (o) { var r = root(o); o.to = r === rest ? rest : r; });
     list.forEach(function (o) { // 小块跟着包住它的最小的那块；哪个都不包的进"零碎"
@@ -858,16 +873,31 @@
       heads.forEach(function (b) { if (inside(o, b) && (!best || vol(b) < vol(best))) best = b; });
       o.to = best || rest;
     });
+    // 细拆：小块各自成零件，挂在包住它的大块下面（点大块还是整组，展开能单独选某一块）；太多就只留面数多的
+    var smalls = [];
+    if (KEEP) {
+      smalls = list.filter(function (o) { return o.to !== rest && heads.indexOf(o) < 0 && !o.into; });
+      smalls.sort(function (a, b) { return b.n - a.n; });
+      if (smalls.length > L.maxSmall) smalls = smalls.slice(0, L.maxSmall);
+      smalls.forEach(function (o, i) { o.small = true; o.sname = '小件' + (i + 1); });
+    }
     var big0 = big;
     big = heads;
-    var groups = big.concat(list.some(function (o) { return o.to === rest; }) || big0.some(function (o) { return o.to === rest; }) ? [rest] : []);
+    var groups = big.concat(list.some(function (o) { return o.to === rest; }) || big0.some(function (o) { return o.to === rest; }) ? [rest] : []).concat(smalls);
     groups.forEach(function (g) { g.tri = prims.map(function () { return []; }); });
     prims.forEach(function (x, pi) {
-      for (var t = 0; t < x.ind.length; t += 3) { var g = comp[find(w.id[x.base + x.ind[t]])].to; g.tri[pi].push(x.ind[t], x.ind[t + 1], x.ind[t + 2]); }
+      for (var t = 0; t < x.ind.length; t += 3) {
+        var o = comp[find(vid(x.base, x.ind[t]))], g = o.small ? o : o.to;
+        if (!g || !g.tri) g = rest;
+        g.tri[pi].push(x.ind[t], x.ind[t + 1], x.ind[t + 2]);
+      }
     });
-    var name = node.name || mesh.name || '零件', kids = [];
+    // rest 没进 groups 时也给它准备好（细档小块多，零碎几乎总是有）
+    if (!rest.tri) rest.tri = prims.map(function () { return []; });
+    var name = node.name || mesh.name || '零件', kids = [], made = new Map();
+    // 先给每个组建好网格和节点（不挂层级），再统一挂：小件的父块可能排在它后面
     groups.forEach(function (g, gi) {
-      var nm = { name: name + '-' + (g.rest ? '零碎' : gi + 1), primitives: [] };
+      var nm = { name: name + '-' + (g.rest ? '零碎' : g.small ? g.sname : gi + 1), primitives: [] };
       prims.forEach(function (x, pi) {
         if (!g.tri[pi].length) return;
         var np = { mode: 4 };
@@ -876,9 +906,11 @@
         subset(json, views, np, x.src, new Uint32Array(g.tri[pi]), x.nv);
         nm.primitives.push(np);
       });
+      if (!nm.primitives.length) return;
       json.meshes.push(nm);
-      kids.push(json.nodes.push({ name: nm.name, mesh: json.meshes.length - 1 }) - 1);
+      made.set(g, json.nodes.push({ name: nm.name, mesh: json.meshes.length - 1 }) - 1);
     });
+    groups.forEach(function (g) { var ni = made.get(g); if (ni !== undefined) kids.push(ni); });
     delete node.mesh;
     node.children = (node.children || []).concat(kids);
     mesh.primitives = []; // 原来的网格没人用了（数据在打包时去掉）
@@ -1638,9 +1670,55 @@
     var views = (json.bufferViews || []).map(function (v) { var b = bufs[v.buffer]; return b ? b.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength) : null; });
     return unmeshopt(json, bufs, views).then(function () { var pk = pack(json, views), o = writeGLB(pk.json, pk.bin); if (inflated) inflated.set(buf, o); return o; });
   }
-  function packCfg(rec, cfg) { var c = JSON.parse(JSON.stringify(cfg)); c.name = rec.name; c.credit = rec.credit; return c; }
+  function packCfg(rec, cfg) { var c = JSON.parse(JSON.stringify(cfg)); c.name = rec.name || ''; c.credit = rec.credit || ''; return c; }
   /** 导出用的 GLB：贴纸图片并进去、配置写进去、几何压缩 */
-  function packed(rec, cfg, prog) { return withWraps(rec.buf, packCfg(rec, cfg)).then(function (x) { return compress(withConfig(x.buf, x.cfg), prog); }); }
+  function packed(rec, cfg, prog) {
+    return withWraps(rec.buf, packCfg(rec, cfg)).then(function (x) {
+      var d = dropParts(x.buf, x.cfg); // 删掉零件：返回 { buf, cfg }（cfg 里编号已换算成删完之后的）
+      return compress(withConfig(d.buf, d.cfg), prog);
+    });
+  }
+  /** 导出时把删掉的零件真正从 GLB 里去掉（不只是藏起来）：节点删掉、没人用的网格和材质留着不管（打包时按引用收）。
+      cfg.remove 里是网格编号（按解析顺序）；删完编号会变，所以先把配置里所有编号引用换算成"删掉之后的编号" */
+  function dropParts(buf, cfg) {
+    if (!cfg || !Array.isArray(cfg.remove) || !cfg.remove.length) return { buf: buf, cfg: cfg };
+    var g = readGLB(buf), json = g.json, bin = g.bin || new Uint8Array(0);
+    // 解析顺序 = 场景里按深度优先遍历到的网格；这里按同样的顺序数一遍，拿到每个网格对应的节点
+    var order = [], seen = {};
+    var walk = function (ni) {
+      var n = (json.nodes || [])[ni];
+      if (!n || seen[ni]) return;
+      seen[ni] = 1;
+      if (n.mesh !== undefined) order.push({ node: ni, mesh: n.mesh });
+      (n.children || []).forEach(walk);
+    };
+    (function () { var sc = (json.scenes || [])[json.scene || 0]; (sc && sc.nodes || []).forEach(walk); })();
+    var drop = {}, keep = [], map = {};
+    order.forEach(function (o, mid) { if (cfg.remove.indexOf(mid) >= 0) drop[o.node] = 1; else { map[mid] = keep.length; keep.push(o); } });
+    if (!Object.keys(drop).length) return { buf: buf, cfg: cfg };
+    // 节点树里去掉被删的节点（连同它下面的子节点）
+    var cut = function (ni) { var n = json.nodes[ni]; if (!n || !n.children) return; n.children = n.children.filter(function (c) { return !drop[c]; }); n.children.forEach(cut); };
+    (json.scenes || []).forEach(function (sc) { sc.nodes = (sc.nodes || []).filter(function (c) { return !drop[c]; }); sc.nodes.forEach(cut); });
+    // 被删节点自己也不该再留着（它可能还是别的节点的父节点：连同下面的子节点一起删）
+    Object.keys(drop).forEach(function (ni) { var n = json.nodes[ni]; if (n) { n.mesh = undefined; n.children = undefined; } });
+    // 配置里的编号引用跟着换算
+    var conv = function (a) { return (a || []).map(function (v) { return typeof v === 'number' ? (map[v] !== undefined ? map[v] : -1) : v; }).filter(function (v) { return v !== -1; }); };
+    var c = JSON.parse(JSON.stringify(cfg)), sh = function (o) { Object.keys(o || {}).forEach(function (k) { if (Array.isArray(o[k])) o[k] = conv(o[k]); }); };
+    sh(c.hide); sh(c.mats); sh(c.pick); sh(c.paintKeep);
+    Object.keys(c.parts || {}).forEach(function (k) { var p = c.parts[k]; if (Array.isArray(p)) c.parts[k] = conv(p); else if (p && Array.isArray(p.meshes)) p.meshes = conv(p.meshes); });
+    delete c.remove;
+    // 重新打包：没人用的网格、材质、贴图自然被 pack 收掉
+    var views = (json.bufferViews || []).map(function (v) { return bin.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength); });
+    var live = {}, mark = function (ni) { if (live[ni]) return; live[ni] = 1; (json.nodes[ni].children || []).forEach(mark); };
+    (json.scenes || []).forEach(function (sc) { (sc.nodes || []).forEach(mark); });
+    var re = {}, nn = [];
+    json.nodes.forEach(function (n, i) { if (live[i]) { re[i] = nn.length; nn.push(n); } });
+    json.nodes = nn;
+    (json.scenes || []).forEach(function (sc) { sc.nodes = (sc.nodes || []).map(function (i) { return re[i]; }); });
+    nn.forEach(function (n) { if (n.children) n.children = n.children.map(function (i) { return re[i]; }); });
+    var pk = pack(json, views);
+    return { buf: writeGLB(pk.json, pk.bin), cfg: c };
+  }
   /** 贴纸图片并进 GLB：本地库里的（h:哈希）、车模里原有的（数字）都作为不被材质引用的图片（extras.d3wrap）放进去，配置里改成图片编号；
      用导入的字体写的文字先画成 PNG 一起放进去（别人没有这个字体）。以前放进去、已经不用的贴纸图片去掉。没有贴纸原样返回 */
   function withWraps(buf, cfg) {
@@ -2244,6 +2322,7 @@
 
   window.D3Model = {
     W70: W70, isW70: isW70, current: current, def: fallback, save: save, reset: reset, importFiles: importFiles,
+    SPLIT_LEVELS: SPLIT_LEVELS, setSplitLevel: setSplitLevel, getSplitLevel: getSplitLevel,
     bakeCustom: bakeCustom, MAX_CP: MAX_CP, cpRoles: cpRoles, cpOf: cpOf,
     exportPack: exportPack, compress: compress, inflate: inflate, withConfig: withConfig, info: info, read: readGLB,
     ids: ids, meshRefs: meshRefs, matRefs: matRefs, mats: mats, auto: auto, box: box, sanitize: sanitize, carve: carve,

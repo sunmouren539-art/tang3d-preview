@@ -56,7 +56,8 @@
     fogF: { name: '前雾灯', kind: 'light', by: 'piece', look: [0.3, 0.05], desc: '开前雾灯时亮。' },
     fogR: { name: '后雾灯', kind: 'light', by: 'piece', look: [PI - 0.3, 0.1], desc: '开后雾灯时亮。' },
     ambient: { name: '氛围灯', kind: 'light', by: 'piece', look: [0.9, 0.6], desc: '车里的氛围灯：上电时亮，颜色、亮度、前排 / 后排跟着车机的氛围灯（也可以自己定颜色）；车机开了音乐律动，放歌时一拍一拍闪；开了动态多彩，颜色轮着换。' },
-    hide: { name: '藏起来的零件', kind: 'hide', look: null, desc: '地板、展台、多余的东西：选上就不显示。' }
+    hide: { name: '藏起来的零件', kind: 'hide', look: null, desc: '地板、展台、多余的东西：选上就不显示。' },
+    remove: { name: '删掉的零件', kind: 'remove', look: null, desc: '用不上的零件（多余的饰件、别的车型的件、扫出来的一团垃圾）：选上后导出时真正从模型里删掉，车机上不再画它，也不占面数。删错了可以在这一项里去掉。' }
   };
   // 自定义灯：跟车况对不上的灯（车标灯、格栅灯带、底盘灯、车顶灯牌、警灯……），在灯光那组里一盏盏加，最多 8 盏
   var CUSTOM = D3Model.CUSTOM_LIGHTS;
@@ -72,7 +73,7 @@
     ['会动的部件', ['wheels', 'doorFL', 'doorFR', 'doorRL', 'doorRR', 'hood', 'trunk', 'winFL', 'winFR', 'winRL', 'winRR', 'sunroof', 'sunshade', 'chargePort']],
     ['灯光', ['head', 'led', 'side', 'tail', 'brake', 'reverse', 'turnL', 'turnR', 'fogF', 'fogR', 'ambient']],
     ['自定义零件', []],
-    ['不要的东西', ['hide']]];
+    ['不要的东西', ['hide', 'remove']]];
   // 自定义零件：独立车漆槽位（配置在 cfg.customParts，零件在 cfg.pick.cpN / cfg.mats.cpN）
   var CP_BALLS = ['#9a0c13', '#e6e4df', '#0f1013', '#1a44c4', '#13705a', '#e0571a', '#c9a96a', '#b8bcc4', '#d63cff'];
   var CP_FINISH = [['preset', '原厂'], ['gloss', '亮面'], ['metal', '金属'], ['pearl', '珠光'], ['satin', '缎面'], ['matte', '哑光'], ['frost', '磨砂金属'], ['candy', '糖果'], ['chrome', '电镀'], ['flip', '变色龙']];
@@ -256,6 +257,7 @@
   // ================= 零件归哪一项 =================
   function inRole(r, mid) {
     if (r === 'hide') return (cfg.hide || []).indexOf(mid) >= 0;
+    if (r === 'remove') return (cfg.remove || []).indexOf(mid) >= 0;
     if (r === 'wheels') return (cfg.parts.wheels || []).indexOf(mid) >= 0;
     if (isMat(r)) return (cfg.pick[r] || []).indexOf(mid) >= 0;
     var p = cfg.parts[r];
@@ -271,7 +273,7 @@
   }
   /** 拆出来的新零件接着归原零件在另一类里的项：从尾门上圈出倒车灯，新零件还跟着尾门开；从整块车身里圈出车门，还是车漆 */
   function inherit(from, mid, r) {
-    if (r === 'hide') return;
+    if (r === 'hide' || r === 'remove') return;
     Object.keys(ROLES).forEach(function (k) { if (k !== 'hide' && isMat(k) !== isMat(r) && inRole(k, from) && !inRole(k, mid)) setMesh(k, mid, true); });
   }
   function part(r) {
@@ -280,8 +282,8 @@
   }
   /** 零件放进 / 拿出这一项 */
   function setMesh(r, mid, add) {
-    if (r === 'hide') {
-      var hd = cfg.hide = cfg.hide || [], i = hd.indexOf(mid);
+    if (r === 'hide' || r === 'remove') {
+      var hd = r === 'hide' ? (cfg.hide = cfg.hide || []) : (cfg.remove = cfg.remove || []), i = hd.indexOf(mid);
       if (add) { dropMesh(mid); if (i < 0) hd.push(mid); } else if (i >= 0) hd.splice(i, 1);
       return;
     }
@@ -297,7 +299,7 @@
     Object.keys(cfg.mats).forEach(function (k) { if (clash(k, r)) { var j = cfg.mats[k].indexOf(id); if (j >= 0) cfg.mats[k].splice(j, 1); } });
     return toggle(cfg.mats[r] = cfg.mats[r] || [], id);
   }
-  var HIST = { rot90: '车头方向', rot180: '车头方向', rotX: '车身朝上', rotZ: '车身朝上', clear: '清空这一项', showAll: '全部显示', keepGlass: '保留原来的玻璃', keepPaintMap: '保留车漆贴图',
+  var HIST = { rot90: '车头方向', rot180: '车头方向', rotX: '车身朝上', rotZ: '车身朝上', clear: '清空这一项', showAll: '全部显示', keepAll: '全部保留', keepGlass: '保留原来的玻璃', keepPaintMap: '保留车漆贴图',
     style: '门型', mode: '怎么开', flip: '反向', other: '铰链在另一头', lcolor: '灯的颜色', lcustom: '灯的颜色', fx: '灯的效果', when: '什么时候亮', late: '先闪后闪',
     cusAdd: '加自定义灯', cusDel: '删掉自定义灯',
     length: '车长', exposure: '亮度', env: '反光', angle: '角度', travel: '滑多远', lhsl: '灯的颜色',
@@ -368,8 +370,8 @@
     var fits = function (ids) {
       var b = new THREE.Box3();
       ids.forEach(function (id) { var x = bx(id); if (x) b.union(x); });
-      if (b.isEmpty() || ids.length > (r === 'hide' ? all * 0.5 : Math.max(60, all * 0.3))) return false;
-      if (r !== 'hide' && (b.max.z - b.min.z > L * (SPAN[r] || 0.5) || b.max.y - b.min.y > dm[1] * 0.95)) return false;
+      if (b.isEmpty() || ids.length > (r === 'hide' || r === 'remove' ? all * 0.5 : Math.max(60, all * 0.3))) return false;
+      if (r !== 'hide' && r !== 'remove' && (b.max.z - b.min.z > L * (SPAN[r] || 0.5) || b.max.y - b.min.y > dm[1] * 0.95)) return false;
       if (SIDE[r]) return b.max.x - b.min.x < dm[0] * 1.1 && (SIDE[r] > 0 ? b.min.x > -dm[0] * 0.15 : b.max.x < dm[0] * 0.15);
       return true;
     };
@@ -401,7 +403,7 @@
     var from = owners(mid, r), cal = cfg.mats.caliper || [];
     out = out.filter(function (id) {
       if (id === mid) return true;
-      if ((cfg.hide || []).indexOf(id) >= 0 && r !== 'hide') return false;
+      if (((cfg.hide || []).indexOf(id) >= 0 && r !== 'hide') || ((cfg.remove || []).indexOf(id) >= 0 && r !== 'remove')) return false;
       if (r === 'wheels' && ((d.meshes[id].userData.mats || []).some(function (x) { return cal.indexOf(x) >= 0; }) || (cfg.pick.caliper || []).indexOf(id) >= 0)) return false; // 卡钳不跟着轮子转
       var o = owners(id, r);
       return !o || o === NAME[r] || o === from;
@@ -431,7 +433,7 @@
       d.meshes.forEach(function (m) { if ((m.userData.mats || []).some(function (x) { return ids.indexOf(x) >= 0; }) && out.indexOf(m.userData.mid) < 0) out.push(m.userData.mid); });
       return out;
     }
-    if (r === 'hide') return [];
+    if (r === 'hide' || r === 'remove') return [];
     if (r === 'wheels') return cfg.parts.wheels || [];
     return (cfg.parts[r] && cfg.parts[r].meshes) || [];
   }
@@ -644,7 +646,7 @@
   function owners(mid, r) { // 这个零件在哪一项里（只看和 r 冲突的，见 clash：选到这一项就会从那一项拿掉）
     if ((cfg.hide || []).indexOf(mid) >= 0) return NAME.hide;
     var o = '';
-    Object.keys(ROLES).forEach(function (k) { if (!o && k !== 'hide' && (!r || r === 'hide' || clash(k, r)) && inRole(k, mid)) o = NAME[k]; });
+    Object.keys(ROLES).forEach(function (k) { if (!o && k !== 'hide' && k !== 'remove' && (!r || r === 'hide' || r === 'remove' || clash(k, r)) && inRole(k, mid)) o = NAME[k]; });
     return o;
   }
   /** 这个零件（或材质）还是哪几种灯（灯的页里提示"也是日行灯"，不冲突） */
@@ -767,6 +769,7 @@
       return [a ? a + ' 个材质' : '', b ? b + ' 个零件' : ''].filter(Boolean).join(' · ');
     }
     if (r === 'hide') return (cfg.hide || []).length ? cfg.hide.length + ' 个零件' : '';
+    if (r === 'remove') return (cfg.remove || []).length ? cfg.remove.length + ' 个零件' : '';
     if (r === 'wheels') return (cfg.parts.wheels || []).length ? cfg.parts.wheels.length + ' 个零件' : '';
     if (r === 'plate') {
       var st = cfg.plates || {}, f = st.front && st.front.on, rr = st.rear && st.rear.on;
@@ -783,7 +786,7 @@
     var got = [], miss = [];
     GROUPS.forEach(function (g) {
       g[1].forEach(function (r) {
-        if (r === 'hide' || r === 'plate' || r === 'wrap' || /^(door|win)/.test(r)) return;
+        if (r === 'hide' || r === 'remove' || r === 'plate' || r === 'wrap' || /^(door|win)/.test(r)) return;
         if (count(r)) got.push(NAME[r]); else if (MUST.indexOf(r) >= 0) miss.push(NAME[r]);
       });
     });
@@ -1063,7 +1066,10 @@
     if (R.kind === 'light' && !pair && n) h += '<div class="acts"><button type="button" class="act" data-a="mirrorSelf">选上对称的另一边</button></div>' +
       '<div class="trow-tip">选好了一边的灯，点这个把车身另一边对称的那盏也加进来（整块没分开的按对称的位置拆出来）。</div>';
     h += seg('tool', [['pick', '点零件'], ['paint', '圈出来'], ['list', '从列表选']], tool);
-    if (tool === 'pick') {
+    if (tool === 'pick' && r === 'remove') {
+      h += '<div class="trow-tip">点车上不想要的零件加进来（默认只加点到的那一块），再点一次去掉。导出时这些零件会真正从模型里删掉。删错了在这里去掉就行。</div>';
+      h += seg('by', [['piece', '只要点到的零件'], ['part', '整个部件']], by[r] || defBy(r));
+    } else if (tool === 'pick') {
       if (isMat(r)) {
         h += '<div class="trow-tip">点车上的零件加进来，再点一次去掉。默认只加点到的那一块；想整块材质一起刷就切"同样材质的都算"。模型没分开的（点一下选上一大块）用"圈出来"。</div>';
         h += seg('by', [['mat', '同样材质的都算'], ['piece', '只要点到的零件']], by[r] || defBy(r));
@@ -1097,6 +1103,7 @@
     }
     if (r === 'glass') o += sw('keepGlass', '保留原来的玻璃', !!cfg.keepGlass, '关着时换成深色玻璃');
     if (r === 'hide') o += '<div class="acts"><button type="button" class="act" data-a="showAll">全部显示</button></div>';
+    if (r === 'remove') o += '<div class="acts"><button type="button" class="act" data-a="keepAll">全部保留</button></div>';
     if (/^door/.test(r)) {
       o += '<span class="set-sl">门型</span><div class="seg">' + STYLES.map(function (s) { return '<button type="button" data-a="style" data-v="' + s[0] + '"' + ((p.style || 'normal') === s[0] && !p.at ? ' class="on"' : '') + '>' + s[1] + '</button>'; }).join('') + '</div>';
       if (p.at) o += '<div class="trow-tip">现在用的是写好的铰链位置，选一个门型就改成自动算。</div>';
@@ -1148,7 +1155,7 @@
     }
     if (o) h += '<div class="set-group">选项</div>' + o;
     if (isCus(r)) h += '<div class="acts tclear"><button type="button" class="act" data-a="cusDel">删掉这盏灯</button></div>';
-    else if (r !== 'hide') h += '<div class="acts tclear"><button type="button" class="act" data-a="clear">清空这一项</button></div>';
+    else if (r !== 'hide' && r !== 'remove') h += '<div class="acts tclear"><button type="button" class="act" data-a="clear">清空这一项</button></div>';
     return h;
   }
   /** 灯的自定义颜色：色相、饱和度、亮度三个滑块（不靠系统取色器） */
@@ -1271,6 +1278,7 @@
       return rebuild();
     }
     if (a === 'showAll') { cfg.hide = []; render(); return rebuild(); }
+    if (a === 'keepAll') { cfg.remove = []; render(); return rebuild(); }
     if (a === 'keepGlass' || a === 'keepPaintMap') { cfg[a] = !cfg[a]; render(); return rebuild(); }
     if (a === 'style') { p.style = v; delete p.at; delete p.axis; delete p.angle; delete p.piv; render(); return rebuild(); }
     if (a === 'mirror') { mirror(r); return; }
@@ -1496,8 +1504,37 @@
   function askSimplify(x) {
     return new Promise(function (res) {
       $('busyQ').textContent = '这个车模有 ' + Math.round(x.tris / 10000) + ' 万个三角面（默认车模才 7.7 万），车机上可能会卡。要简化吗？只减看不出来的地方，最多减到 ' + Math.round(x.to / 10000) + ' 万面左右；做得越细、叠的层越多，能减的越少。';
+      $('busyYes').textContent = '简化（推荐）';
+      $('busyNo').textContent = '保持原样';
       $('busy').className = 'busy on ask';
       function pick(yes) { $('busyYes').onclick = $('busyNo').onclick = null; $('busy').className = 'busy on'; res(yes); }
+      $('busyYes').onclick = function () { pick(true); };
+      $('busyNo').onclick = function () { pick(false); };
+    });
+  }
+  /** 导入前选拆分粒度：整车一个网格的车模按"连在一起的面"拆成零件，越细零件越多、每块越小 */
+  var SPLIT_TIP = ['焊接顶点、小块并进包住它的大块：零件最少、最省，车门、车轮、引擎盖这些大件能分开，后视镜、门把手、转向灯和车身粘在一起。',
+    '不焊接、小块还是并进大块：零件多一些，后视镜、把手、转向灯这类小件能单独成块，但仍然跟着大块一起选。',
+    '不焊接、小块各自成零件并挂在大块下面：零件最多，列表里展开大块能单独选每一块（后视镜、把手、转向灯、灯珠都行），车机上绘制次数也最多。'];
+  function askSplit() {
+    var box = $('busySplit'), acts = $('busySplitActs'), L = D3Model.SPLIT_LEVELS || [], cur = D3Model.getSplitLevel();
+    $('busyQ').textContent = '这个车模的整车在同一个网格里，导入时按连在一起的面拆成零件。拆得越细零件越多、越小（后视镜、门把手、转向灯这些能单独拆出来），车机上也越费。';
+    box.hidden = false;
+    $('busySplitTip').textContent = SPLIT_TIP[cur] || '';
+    acts.innerHTML = L.map(function (x, i) { return '<button type="button" class="act' + (i === cur ? ' on' : '') + '" data-l="' + i + '">' + x.name + '</button>'; }).join('');
+    acts.onclick = function (e) {
+      var b = e.target.closest ? e.target.closest('[data-l]') : null;
+      if (!b) return;
+      var i = +b.getAttribute('data-l');
+      D3Model.setSplitLevel(i);
+      Array.prototype.forEach.call(acts.querySelectorAll('[data-l]'), function (x) { x.className = 'act' + (+x.getAttribute('data-l') === i ? ' on' : ''); });
+      $('busySplitTip').textContent = SPLIT_TIP[i] || '';
+    };
+    $('busy').className = 'busy on ask';
+    return new Promise(function (res) {
+      function pick(yes) { $('busyYes').onclick = $('busyNo').onclick = null; acts.onclick = null; box.hidden = true; $('busy').className = 'busy on'; res(yes); }
+      $('busyYes').textContent = '开始导入';
+      $('busyNo').textContent = '取消';
       $('busyYes').onclick = function () { pick(true); };
       $('busyNo').onclick = function () { pick(false); };
     });
@@ -1524,7 +1561,9 @@
       var files = Array.prototype.slice.call(f.files), res = null;
       S.close();
       busy(true, '正在导入车模');
-      D3Model.importFiles(files, progress, askSimplify).then(function (r) {
+      askSplit().then(function (go) {
+        if (!go) { busy(false); return null; }
+        return D3Model.importFiles(files, progress, askSimplify).then(function (r) {
         res = r;
         progress('保存', 0.94);
         return D3Model.save({ buf: r.buf, cfg: r.cfg, name: r.name, credit: r.credit }).then(function (ok) { D3Model.gcWraps(r.cfg); return ok; }); // 换了车：上一台车的贴纸图片不要了
@@ -1549,6 +1588,7 @@
         }
         busy(false);
         D3.toast(e && e.user ? e.message : '导入失败：' + (e && e.message || '文件读不了'), 5000);
+      });
       });
     };
     f.click();

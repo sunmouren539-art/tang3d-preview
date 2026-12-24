@@ -62,14 +62,14 @@
   var CUSTOM_LIGHTS = ['cus1', 'cus2', 'cus3', 'cus4', 'cus5', 'cus6', 'cus7', 'cus8'];
   var LIGHT_ROLES = ['head', 'led', 'side', 'tail', 'brake', 'reverse', 'turnL', 'turnR', 'fogF', 'fogR', 'ambient'].concat(CUSTOM_LIGHTS);
   var MAT_ROLES = BODY_ROLES.concat(LIGHT_ROLES), STYLES = ['normal', 'rear', 'butterfly', 'scissor', 'gull'], EFFECTS = ['steady', 'breath', 'blink', 'flow', 'strobe'];
-  // 自定义零件（独立车漆槽位）：cp1～cp16，每组有自己的名字、颜色、质感和零件列表，配置存在 cfg.customParts 里
-  var MAX_CP = 16, FINISHES = ['preset', 'gloss', 'metal', 'pearl', 'satin', 'matte', 'frost', 'candy', 'chrome', 'flip'];
+  // 自定义零件（独立车漆槽位）：cp1～cp64，每组有自己的名字、颜色、质感和零件列表，配置存在 cfg.customParts 里
+  var MAX_CP = 64, FINISHES = ['preset', 'gloss', 'metal', 'pearl', 'satin', 'matte', 'frost', 'candy', 'chrome', 'flip'];
   function cpRoles(c) {
     var out = [], n = Math.min(MAX_CP, (c && c.customParts && c.customParts.length) || 0);
     for (var i = 1; i <= n; i++) out.push('cp' + i);
     return out;
   }
-  function cpOf(r) { return /^cp([1-9]|1[0-6])$/.test(r || '') ? +r.slice(2) - 1 : -1; }
+  function cpOf(r) { var m = /^cp(\d+)$/.exec(r || ''); if (!m) return -1; var n = +m[1]; return n >= 1 && n <= MAX_CP ? n - 1 : -1; }
   var WHEN = ['power', 'led', 'side', 'head', 'brake', 'reverse', 'hazard'];
   var MOVERS = ['doorFL', 'doorFR', 'doorRL', 'doorRR', 'hood', 'trunk', 'sunroof', 'sunshade', 'chargePort'], WINDOWS = ['winFL', 'winFR', 'winRL', 'winRR'];
   var MAPS = ['aoMap', 'normalMap', 'map', 'roughnessMap', 'metalnessMap'];

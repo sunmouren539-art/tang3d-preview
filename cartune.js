@@ -894,11 +894,19 @@
     return cs.map(row).join('') + '<div class="acts"><button type="button" class="act" data-a="cusAdd"' + (full ? ' disabled' : '') + '>' + (full ? '自定义灯最多 8 盏' : '＋ 加一盏自定义灯') + '</button></div>' +
       '<div class="trow-tip">跟车况对不上的灯（车标灯、格栅灯带、底盘灯、警灯……）加成自定义灯，颜色、效果（常亮、呼吸、闪烁、爆闪）自己定。</div>';
   }
-  /** 自定义零件那组：已有的槽位 + 新建一个 */
+  /** 汽车维修手册常规部件名：可一键批量建成独立部件 */
+  var STD_PARTS = ['前保险杠总成', '前格栅及中网', '引擎盖总成', '左前翼子板', '右前翼子板',
+    '左前门总成', '右前门总成', '左后门总成', '右后门总成', '左后翼子板', '右后翼子板',
+    '尾门总成', '后保险杠总成', '车顶总成', '左门槛侧裙', '右门槛侧裙', 'A/B/C/D柱与窗框',
+    '前风挡玻璃', '后风挡玻璃', '天窗总成', '左前门玻璃', '右前门玻璃', '左后门玻璃', '右后门玻璃',
+    '左后视镜总成', '右后视镜总成', '门把手与锁扣', '前大灯总成', '后组合灯总成', '高位刹车灯',
+    '底盘与护板', '内饰与座椅', '字标与电气件', '其他车身细节'];
+  /** 自定义零件那组：已有的槽位 + 新建 / 按维修手册批量新建 */
   function cpRows() {
     var cs = cpList(), full = cs.length >= D3Model.MAX_CP;
-    return '<div class="acts"><button type="button" class="act" data-a="cpAdd"' + (full ? ' disabled' : '') + '>' + (full ? '自定义零件最多 16 组' : '＋ 新建自定义零件') + '</button></div>' +
-      '<div class="trow-tip">自己分一组零件出来单独上色：点零件、圈出来（原来没分开的车身也能拆）、从列表选都行；每组有独立的名字、颜色、质感，跟全局车漆不冲突。</div>';
+    return '<div class="acts"><button type="button" class="act" data-a="cpAdd"' + (full ? ' disabled' : '') + '>' + (full ? '部件最多 ' + D3Model.MAX_CP + ' 组' : '＋ 新建部件') + '</button>' +
+      '<button type="button" class="act" data-a="cpPreset"' + (full ? ' disabled' : '') + '>＋ 按维修手册批量新建</button></div>' +
+      '<div class="trow-tip">按车身常规部件自己分组：翼子板、保险杠、门把手、后视镜、灯壳……想加几个加几个（最多 ' + D3Model.MAX_CP + ' 组）。新建后点车上的零件、或在零件列表里点一行，把它归进这一组；组名可改、可删除，也能单独上色，不跟全局车漆冲突。</div>';
   }
   function home() {
     var info = (car().info() || {}), dims = String(info.dims || '').split(',').map(parseFloat), L = cfg.length || (dims[2] ? Math.round(dims[2] * 200) / 100 : 4.6);
@@ -1139,6 +1147,7 @@
       if (CP_BALLS.indexOf(cur.toLowerCase()) < 0) o += hslRow(cur);
       o += '<span class="set-sl">质感</span>' + seg('cpFinish', CP_FINISH, fin);
       o += '<div class="trow-tip">这一组是独立的车漆：颜色、质感自己定，不跟设置里的全局车漆走，也不影响其他零件。点"导出为 GLB"时会把颜色写进 GLB 材质，车机原生版不用改就能显示。</div>';
+      o += '<div class="acts"><button type="button" class="act" data-a="cpDel">删掉这个部件</button></div><div class="trow-tip">删掉部件只释放里面的零件（零件不消失，模型外观不变），可以再分到别的部件里。</div>';
     }
     if (r === 'glass') o += sw('keepGlass', '保留原来的玻璃', !!cfg.keepGlass, '关着时换成深色玻璃');
     if (r === 'hide') o += '<div class="acts"><button type="button" class="act" data-a="showAll">全部显示</button></div>';
@@ -1366,18 +1375,38 @@
       var cs = cpList();
       if (cs.length >= D3Model.MAX_CP) return;
       var n = cs.length + 1;
-      cs.push({ name: '自定义零件 ' + n, color: CP_BALLS[(n - 1) % CP_BALLS.length], metal: 0.3, rough: 0.32, finish: 'preset' });
+      cs.push({ name: '新部件 ' + n, finish: 'preset' });
       var nr = 'cp' + n;
       cfg.pick[nr] = cfg.pick[nr] || [];
-      syncCP(); remember('新建自定义零件');
+      syncCP(); remember('新建部件');
       go(nr);
       return rebuild();
+    }
+    if (a === 'cpPreset') {
+      var cs0 = cpList(), have = {};
+      cs0.forEach(function (x) { if (x && x.name) have[x.name] = 1; });
+      var added = 0;
+      STD_PARTS.forEach(function (nm) {
+        if (have[nm] || cs0.length >= D3Model.MAX_CP) return;
+        cs0.push({ name: nm, finish: 'preset' });
+        cfg.pick['cp' + cs0.length] = cfg.pick['cp' + cs0.length] || [];
+        have[nm] = 1; added++;
+      });
+      syncCP(); remember('按维修手册批量新建部件');
+      D3.toast('新建了 ' + added + ' 个标准部件，点零件归类即可', 2200);
+      render();
+      return;
     }
     if (a === 'cpDel' && isCP(r)) {
       var ci = cpIdx(r);
       cpList().splice(ci, 1);
       delete cfg.pick[r]; delete cfg.mats[r];
-      syncCP(); remember('删掉自定义零件');
+      for (var k = ci + 1; k <= cpList().length; k++) {
+        var from = 'cp' + (k + 1), to = 'cp' + k;
+        if (cfg.pick[from]) { cfg.pick[to] = cfg.pick[from]; delete cfg.pick[from]; }
+        if (cfg.mats[from]) { cfg.mats[to] = cfg.mats[from]; delete cfg.mats[from]; }
+      }
+      syncCP(); remember('删掉部件');
       go(null);
       return rebuild();
     }

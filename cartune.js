@@ -133,7 +133,8 @@
   var userOff = {}; // 灯的页里自己点了"关掉"的：夜景里不再自动亮
   var bOpen = {}, bShown = {}, frameT = 0; // 展开了参数的光束、这次进页面已经把镜头转过去看过的光束、对准灯的定时器
   var folds = {}, items = [], flashing = null; // 从列表选：树里展开了哪些、现在列着的项、刚闪的零件（重建后接着闪）
-  var tool = 'pick', by = {}, origBuf = null, selN = 0; // 选零件的办法、按材质 / 整个部件还是只要点到的、进来时的 GLB、圈了几个面
+  var tool = 'pick', by = {}, origBuf = null, selN = 0; // 选零件的办法、进来时的 GLB、圈了几个面
+  var autoName = true, naming = -1, nameVal = ''; // 点选后直接命名：开关、正在命名的零件编号、输入框里的字
   var undos = [], redos = [], sliding = false; // 撤销 / 重做的记录；正在拖滑块（一次拖动只记一步）
   var selMode = 'smart', selSize = 22, selAngle = 30; // 圈出来默认智能点选：没分开零件的车模，车门、引擎盖这类有缝有棱的板件点一下就是一整块
 
@@ -145,7 +146,7 @@
   /** 配置里按名字写的（内置 W70）换成编号，编辑器只认编号 */
   function normalize(c) {
     var d = d3();
-    c.mats = c.mats || {}; c.parts = c.parts || {}; c.pick = c.pick || {}; c.lights = c.lights || {};
+    c.mats = c.mats || {}; c.parts = c.parts || {}; c.pick = c.pick || {}; c.lights = c.lights || {}; c.names = c.names || {};
     Object.keys(c.mats).forEach(function (k) { c.mats[k] = D3Model.matRefs(d, c.mats[k]).map(function (m) { return m.userData.matId; }); });
     Object.keys(c.pick).forEach(function (k) { c.pick[k] = D3Model.meshRefs(d, c.pick[k]).map(function (m) { return m.userData.mid; }); });
     c.hide = D3Model.meshRefs(d, c.hide).map(function (m) { return m.userData.mid; });
@@ -196,7 +197,7 @@
     saved = clone(m.cfg); cfg = normalize(clone(m.cfg)); var flat = flattenMats();
     page = null; tests = {}; userOff = {}; zoom = 1; dirty = false; folds = {}; flashing = null;
     syncCP();
-    tool = 'pick'; by = {}; origBuf = m.rec.buf; selN = 0; undos = []; redos = []; sliding = false;
+    tool = 'pick'; by = {}; origBuf = m.rec.buf; selN = 0; undos = []; redos = []; sliding = false; naming = -1; nameVal = '';
     on = true;
     panel.style.setProperty('--acc', S.pick('paint').acc);
     panel.className = 'set tune on';
@@ -338,17 +339,22 @@
     if (!h) { D3.toast('没点到车'); return; }
     if (page && ROLES[page].kind === 'plate') { D3.toast('按住车上的车牌拖着走', 1800); return; }
     if (page && ROLES[page].kind === 'wrap') { D3WrapTune.hint(); return; }
-    if (!page) { // 在主页：说一下点到的是什么
+    if (!page) { // 在主页：说一下点到的是什么，也可以直接给这一块起名（不用先选角色）
       var o = owner(h.mid, h.mat);
-      D3.toast((h.name ? short(h.name) + '：' : '') + (o || '还没归到哪一项') + '。点下面一项进去再选');
+      D3.toast((h.name ? short(nameOf(h.mid)) + '：' : '') + (o || '还没归到哪一项') + '。点下面一项进去再选');
       car().mark([h.mid], '#ffffff');
       setTimeout(mark, 900);
+      if (autoName) startNaming(h.mid);
+      else if (naming >= 0) { naming = -1; nameVal = ''; }
+      render();
       return;
     }
-    var label = h.name ? short(h.name) : '';
+    var label = short(nameOf(h.mid));
     remember('点零件');
     var added = !inRole(page, h.mid);
     setMesh(page, h.mid, added);
+    if (added && autoName) startNaming(h.mid);
+    else if (!added && naming === h.mid) { naming = -1; nameVal = ''; }
     var also = added && isLamp(page) ? alsoLamps(h.mid, page) : '';
     D3.toast((added ? '加到「' : '从「') + NAME[page] + (added ? '」' : '」里去掉') + (label ? '：' + label : '') + (also ? '（也还是「' + also + '」）' : ''), also ? 2600 : 1800);
     render(); mark(); // 高亮马上跟上（零件编号不变，不用等重建）
@@ -430,6 +436,23 @@
     return vi / (v(a) + v(b) - vi);
   }
   function short(s) { return s.length > 36 ? s.slice(0, 16) + '…' + s.slice(-16) : s; }
+  /** 零件显示名：用户起的自定义名字优先，否则原来的网格名 */
+  function nameOf(mid) {
+    var nm = cfg && cfg.names && cfg.names[mid], d = d3(), m = d && d.meshes[mid];
+    return nm || (m && m.name) || ('零件 ' + (mid + 1));
+  }
+  function startNaming(mid) {
+    if (mid < 0) return;
+    naming = mid;
+    nameVal = (cfg && cfg.names && cfg.names[mid]) || (function () { var d = d3(), m = d && d.meshes[mid]; return m && m.name ? m.name : ''; })();
+  }
+  /** 点选后直接命名的小条 */
+  function renameRow() {
+    if (naming < 0) return '';
+    return '<div class="trename"><span class="set-lb">给这块零件起名<small>只改这一块，不影响其他零件；导出后名字也跟着 GLB</small></span>' +
+      '<div class="acts"><input type="text" class="rname" id="rnameIn" maxlength="40" value="' + esc(nameVal) + '" placeholder="输入零件名字">' +
+      '<button type="button" class="act pri" data-a="nameSave">保存</button><button type="button" class="act" data-a="nameCancel">取消</button></div></div>';
+  }
   function owner(mid, mat) {
     var r = [];
     Object.keys(ROLES).forEach(function (k) {
@@ -684,7 +707,8 @@
       var also = isLamp(r) && n.mid >= 0 ? alsoLamps(n.mid, r) : '';
       var mats = n.mid >= 0 ? (d.meshes[n.mid].userData.mats || []).map(function (id) { return d.mats[id].name; }).filter(Boolean) : [];
       var group = n.mid < 0 && n.mids.length > 1;
-      out.push({ mids: group ? [] : n.mids, key: n.key, label: x.name || (n.mid >= 0 ? '零件 ' + (n.mid + 1) : '没有名字的一组'), named: !!x.name, depth: treeMode ? depth : 0,
+      var custom = n.mid >= 0 && cfg.names && cfg.names[n.mid];
+      out.push({ mids: group ? [] : n.mids, key: n.key, label: custom ? '★ ' + custom : (x.name || (n.mid >= 0 ? '零件 ' + (n.mid + 1) : '没有名字的一组')), named: !!x.name, depth: treeMode ? depth : 0,
         groupOnly: !!(treeMode && group),
         fold: n.kids.length ? !!folds[n.key] : undefined, state: group ? '' : (k === n.mids.length ? 'on' : k ? 'some' : ''),
         sub: (n.kids.length ? n.mids.length + ' 个零件' : mats.slice(0, 2).join('、') + (mats.length > 2 ? '…' : '')) + (other ? ' · 在「' + other + '」' : '') + (also ? ' · 也是「' + also + '」' : '') });
@@ -752,9 +776,11 @@
       x.mids.forEach(function (mid) { setMesh(page, mid, added); });
       mids = x.mids;
     }
+    if (added && autoName && mids.length === 1) startNaming(mids[0]);
+    else if (!added && mids.length === 1 && naming === mids[0]) { naming = -1; nameVal = ''; }
     flashing = { mids: mids, at: Date.now() };
     car().flash(mids);
-    D3.toast((added ? '加到「' : '从「') + NAME[page] + (added ? '」：' : '」里去掉：') + short(x.label), 1600);
+    D3.toast((added ? '加到「' : '从「') + NAME[page] + (added ? '」：' : '」里去掉：') + (mids.length === 1 ? short(nameOf(mids[0])) : short(x.label)), 1600);
     render(); mark();
     rebuild();
   }
@@ -880,8 +906,10 @@
     var h = '<div class="tsum">' + summary() + '</div>';
     h += '<div class="tjump">' + GROUPS.map(function (g, i) { return '<button type="button" class="act" data-a="jump" data-v="' + i + '">' + g[0] + '</button>'; }).join('') + '</div>';
     h += '<div class="set-group">选零件的办法</div>';
-    h += '<div class="trow-tip">每个零件都单独可选：点车上的一块、或在列表里点一行，都只加 / 减这一块，不会连带同样材质的其他零件。模型里几块粘在一起的，用「圈出来」切开。</div>';
+    h += '<div class="trow-tip">每个零件都单独可选：点车上的一块、或在列表里点一行，都只加 / 减这一块，不会连带同样材质或其他部件。模型里几块粘在一起的，用「圈出来」切开。点选后可以直接给这一块起名。</div>';
+    h += sw('autoName', '点选后直接命名', autoName, '开着：点车上一块或列表里一行，马上弹出名字框，只给这一块起名；导出后名字跟着 GLB');
     h += sw('treeMode', '零件列表按层级分组', treeMode, '关着：所有零件平铺成一行行，逐个单独选；开着：按车模层级展开浏览，组行只用来展开、不会整组选');
+    h += renameRow();
     h += '<div class="set-group">摆放</div>';
     h += '<div class="set-row col"><span class="set-lb">车头方向<small>车头不朝前就转一下</small></span><div class="acts"><button type="button" class="act" data-a="rot90">转 90°</button><button type="button" class="act" data-a="rot180">掉头</button></div></div>';
     h += '<div class="set-row col"><span class="set-lb">车身朝上<small>车躺着、倒扣着就点到它立起来</small></span><div class="acts"><button type="button" class="act" data-a="rotX">前后翻 90°</button><button type="button" class="act" data-a="rotZ">左右翻 90°</button></div></div>';
@@ -1085,6 +1113,7 @@
     if (R.kind === 'light' && !pair && n) h += '<div class="acts"><button type="button" class="act" data-a="mirrorSelf">选上对称的另一边</button></div>' +
       '<div class="trow-tip">选好了一边的灯，点这个把车身另一边对称的那盏也加进来（整块没分开的按对称的位置拆出来）。</div>';
     h += seg('tool', [['pick', '点零件'], ['paint', '圈出来'], ['list', '从列表选']], tool);
+    h += renameRow();
     if (tool === 'pick') {
       h += '<div class="trow-tip">' + (r === 'remove' ? '点车上不想要的零件加进来（只加点到的那一块），再点一次去掉。导出时这些零件会真正从模型里删掉。删错了在这里去掉就行。' : '只加点到的那一块，再点一次去掉；同样材质的其他零件不会跟着选，已经在别的项里的也不动。模型里几块粘在一起的，用「圈出来」切开。') + '</div>';
     } else if (tool === 'paint') {
@@ -1189,11 +1218,12 @@
     if (ls) ls.scrollTop = lt;
     panel.classList.toggle('painting', !!(page && tool === 'paint'));
     night();
+    if (naming >= 0) { var ri = body.querySelector('#rnameIn'); if (ri && document.activeElement !== ri) ri.select(); }
   }
   /** 进一项的页 / 回到主页：镜头转到看得清的角度；圈选开着就按新的一项重来 */
   function go(r) {
     if (window.D3Sel) D3Sel.stop();
-    page = r; items = [];
+    page = r; items = []; naming = -1; nameVal = '';
     if (!r) tool = 'pick';
     var lk = r && ROLES[r].look;
     car().look(lk ? lk[0] : undefined, lk ? lk[1] : undefined);
@@ -1253,6 +1283,16 @@
     }, 950);
   }
 
+  document.addEventListener('keydown', function (e) {
+    if (naming >= 0 && (e.key === 'Escape' || e.keyCode === 27)) { naming = -1; nameVal = ''; if (on) render(); }
+  });
+  body.addEventListener('input', function (e) { if (e.target && e.target.id === 'rnameIn') nameVal = e.target.value; });
+  body.addEventListener('keydown', function (e) {
+    if (e.target && e.target.id === 'rnameIn' && (e.key === 'Enter' || e.keyCode === 13)) {
+      e.preventDefault();
+      var b = body.querySelector('[data-a="nameSave"]'); if (b) b.click();
+    }
+  });
   body.addEventListener('click', function (e) {
     var t = e.target.closest ? e.target.closest('[data-a]') : null;
     if (!t || t.disabled) return;
@@ -1270,7 +1310,18 @@
       return;
     }
     if (a === 'by') { by[r] = v; render(); return; }
+    if (a === 'autoName') { autoName = !autoName; if (!autoName) { naming = -1; nameVal = ''; } render(); return; }
     if (a === 'treeMode') { treeMode = !treeMode; folds = {}; render(); return; }
+    if (a === 'nameSave') {
+      var inp = body.querySelector('#rnameIn'), nv = ((inp && inp.value) || nameVal || '').trim().slice(0, 40);
+      if (naming >= 0) {
+        cfg.names = cfg.names || {};
+        if (nv) cfg.names[naming] = nv; else delete cfg.names[naming];
+        D3.toast(nv ? '这块零件叫「' + nv + '」' : '清掉了这块零件的名字', 1800);
+      }
+      naming = -1; nameVal = ''; render(); return;
+    }
+    if (a === 'nameCancel') { naming = -1; nameVal = ''; render(); return; }
     if (a === 'pmode') { selMode = v; D3Sel.mode(v); render(); return; }
     if (a === 'selUndo') { D3Sel.undo(); return; }
     if (a === 'selClear') { D3Sel.clear(); return; }

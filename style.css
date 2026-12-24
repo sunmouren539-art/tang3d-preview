@@ -557,3 +557,9 @@ button.tfold.open::before { transform: rotate(90deg); }
 
 /* 层级分组的组行：只展开、不整组选 */
 .tpick.grp { opacity: .62; cursor: default; }
+
+/* 点选后直接命名 */
+.trename { margin: .3rem .24rem .5rem; padding: .45rem .55rem; border-radius: .5rem; background: var(--card); border: 1px solid var(--line); }
+.trename .set-lb { display: block; margin-bottom: .35rem; }
+.trename .acts { display: flex; gap: .3rem; align-items: center; flex-wrap: wrap; }
+.trename .rname { flex: 1 1 8rem; min-width: 6rem; padding: .38rem .5rem; border-radius: .4rem; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: .26rem; }

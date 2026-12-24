@@ -1689,7 +1689,7 @@
   function packed(rec, cfg, prog) {
     return withWraps(rec.buf, packCfg(rec, cfg)).then(function (x) {
       var d = dropParts(x.buf, x.cfg); // 删掉零件：返回 { buf, cfg }（cfg 里编号已换算成删完之后的）
-      return compress(withConfig(d.buf, d.cfg), prog);
+      return compress(withConfig(renameParts(d.buf, d.cfg), d.cfg), prog);
     });
   }
   /** 导出时把删掉的零件真正从 GLB 里去掉（不只是藏起来）：节点删掉、没人用的网格和材质留着不管（打包时按引用收）。
@@ -1720,6 +1720,11 @@
     var c = JSON.parse(JSON.stringify(cfg)), sh = function (o) { Object.keys(o || {}).forEach(function (k) { if (Array.isArray(o[k])) o[k] = conv(o[k]); }); };
     sh(c.hide); sh(c.mats); sh(c.pick); sh(c.paintKeep);
     Object.keys(c.parts || {}).forEach(function (k) { var p = c.parts[k]; if (Array.isArray(p)) c.parts[k] = conv(p); else if (p && Array.isArray(p.meshes)) p.meshes = conv(p.meshes); });
+    if (c.names) { // 自定义零件名字的编号也跟着换算
+      var nm = {};
+      Object.keys(c.names).forEach(function (k) { var v = map[+k]; if (v !== undefined) nm[v] = c.names[k]; });
+      c.names = nm;
+    }
     delete c.remove;
     // 重新打包：没人用的网格、材质、贴图自然被 pack 收掉
     var views = (json.bufferViews || []).map(function (v) { return bin.subarray(v.byteOffset || 0, (v.byteOffset || 0) + v.byteLength); });
@@ -1732,6 +1737,24 @@
     nn.forEach(function (n) { if (n.children) n.children = n.children.map(function (i) { return re[i]; }); });
     var pk = pack(json, views);
     return { buf: writeGLB(pk.json, pk.bin), cfg: c };
+  }
+  /** 把用户给零件起的名字写进 GLB 的节点名和网格名（cfg.names: 零件编号 → 名字）：导出后车机、重新导入都能看到 */
+  function renameParts(buf, cfg) {
+    if (!cfg || !cfg.names || !Object.keys(cfg.names).length) return buf;
+    var g = readGLB(buf), json = g.json, bin = g.bin || new Uint8Array(0), seen = {}, mid = 0;
+    var walk = function (ni) {
+      var n = (json.nodes || [])[ni];
+      if (!n || seen[ni]) return;
+      seen[ni] = 1;
+      if (n.mesh !== undefined) {
+        var nm = cfg.names[mid];
+        if (nm) { n.name = nm; if (json.meshes[n.mesh]) json.meshes[n.mesh].name = nm; }
+        mid++;
+      }
+      (n.children || []).forEach(walk);
+    };
+    (function () { var sc = (json.scenes || [])[json.scene || 0]; (sc && sc.nodes || []).forEach(walk); })();
+    return writeGLB(json, bin);
   }
   /** 贴纸图片并进 GLB：本地库里的（h:哈希）、车模里原有的（数字）都作为不被材质引用的图片（extras.d3wrap）放进去，配置里改成图片编号；
      用导入的字体写的文字先画成 PNG 一起放进去（别人没有这个字体）。以前放进去、已经不用的贴纸图片去掉。没有贴纸原样返回 */

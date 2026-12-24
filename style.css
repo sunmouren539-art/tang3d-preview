@@ -12,8 +12,8 @@ body {
   -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
 }
 /* 细体数字（Outfit，OFL，只截了数字、冒号、百分号这些） */
-@font-face { font-family: "D3Num"; font-weight: 300; src: url("assets/fonts/outfit-digits-300.woff2") format("woff2"); unicode-range: U+20, U+25, U+2B-3A; }
-@font-face { font-family: "D3Num"; font-weight: 500; src: url("assets/fonts/outfit-digits-500.woff2") format("woff2"); unicode-range: U+20, U+25, U+2B-3A; }
+@font-face { font-family: "D3Num"; font-weight: 300; src: url("outfit-digits-300.woff2") format("woff2"); unicode-range: U+20, U+25, U+2B-3A; }
+@font-face { font-family: "D3Num"; font-weight: 500; src: url("outfit-digits-500.woff2") format("woff2"); unicode-range: U+20, U+25, U+2B-3A; }
 .st b, .tp b, .c-speed b { font-family: "D3Num", "MiSans", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; font-variant-numeric: tabular-nums; }
 
 /* ===== 外壳：两页排成一条（main.js 按像素平移），当前页里：背景 → 3D 画布 → 文字 ===== */

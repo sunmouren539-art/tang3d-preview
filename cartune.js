@@ -304,7 +304,10 @@
     pon: '车牌', pstyle: '车牌', pkey: '车牌', pback: '车牌', pclr: '车牌', pauto: '车牌', pw: '车牌', pAt: '车牌位置', pang: '车牌角度', phsl: '车牌颜色',
     pivO: '铰链位置', pivU: '铰链位置', pivF: '铰链位置', pivReset: '铰链位置', glow: '发光质感', bm: '路面光束', bon: '路面光束', bshape: '路面光束', blobe: '路面光束',
     bfollow: '光束颜色', bcolor: '光束颜色', borrow: '借灯打转向' }; // 选上对称的另一边、跳到哪一组不在这：自己记 / 不改配置
-  function byMat(r) { return isMat(r) && (by[r] || ROLES[r].by) === 'mat'; }
+  var pieceAll = true; // 所有项默认都直接选零件（点哪块加哪块）；关掉后回到各自原来的默认：材质类按同样材质、门和车窗这类按整个部件
+  /** 这一项默认按什么选：开着"都直接选零件"就是零件；关掉后材质类看 ROLES 里的 by，会动的部件按整个部件 */
+  function defBy(r) { return pieceAll ? 'piece' : (isMat(r) ? (ROLES[r].by || 'piece') : 'part'); }
+  function byMat(r) { return isMat(r) && (by[r] || defBy(r)) === 'mat'; }
   /** 点车上：材质类按材质（或者按零件）、别的按零件，加进这一项 / 再点去掉 */
   function picked(h) {
     if (!on) return;
@@ -345,7 +348,7 @@
   // 除非和点到的这块原来在同一项（认错了，整个挪过来）；车轮不带卡钳（卡钳不跟着转）
   var SIDE = { doorFL: 1, doorRL: 1, winFL: 1, winRL: 1, doorFR: -1, doorRR: -1, winFR: -1, winRR: -1 }; // 左边是 +x
   var SPAN = { doorFL: 0.4, doorFR: 0.4, doorRL: 0.4, doorRR: 0.4, hood: 0.45, trunk: 0.45, sunroof: 0.5, sunshade: 0.5, chargePort: 0.15, wheels: 0.35 }; // 前后最长占车长多少
-  function wholeBy(r) { return !isMat(r) && (by[r] || 'part') === 'part'; }
+  function wholeBy(r) { return !isMat(r) && (by[r] || defBy(r)) === 'part'; }
   function pathOf(n, mid) { // 层级里从根到这块的路
     if (n.mid === mid) return [n];
     if (n.mids.indexOf(mid) < 0) return [];
@@ -855,6 +858,8 @@
     tip.innerHTML = '拖动转车，两指缩放、平移，双击车外面看全车（电脑上滚轮、右键拖）。';
     var h = '<div class="tsum">' + summary() + '</div>';
     h += '<div class="tjump">' + GROUPS.map(function (g, i) { return '<button type="button" class="act" data-a="jump" data-v="' + i + '">' + g[0] + '</button>'; }).join('') + '</div>';
+    h += '<div class="set-group">选零件的办法</div>';
+    h += sw('pieceAll', '所有项都直接选零件', pieceAll, '开着：点哪块就加哪块（每一项里还能单独切回"同样材质""整个部件"）；关掉：材质类按同样材质、门和车窗这类按整个部件');
     h += '<div class="set-group">摆放</div>';
     h += '<div class="set-row col"><span class="set-lb">车头方向<small>车头不朝前就转一下</small></span><div class="acts"><button type="button" class="act" data-a="rot90">转 90°</button><button type="button" class="act" data-a="rot180">掉头</button></div></div>';
     h += '<div class="set-row col"><span class="set-lb">车身朝上<small>车躺着、倒扣着就点到它立起来</small></span><div class="acts"><button type="button" class="act" data-a="rotX">前后翻 90°</button><button type="button" class="act" data-a="rotZ">左右翻 90°</button></div></div>';
@@ -1060,12 +1065,11 @@
     h += seg('tool', [['pick', '点零件'], ['paint', '圈出来'], ['list', '从列表选']], tool);
     if (tool === 'pick') {
       if (isMat(r)) {
-        h += '<div class="trow-tip">点车上的零件加进来，再点一次去掉。模型没分开的（点一下选上一大块）用"圈出来"。</div>';
-        h += seg('by', [['mat', '同样材质的都算'], ['piece', '只要点到的零件']], by[r] || R.by);
+        h += '<div class="trow-tip">点车上的零件加进来，再点一次去掉。默认只加点到的那一块；想整块材质一起刷就切"同样材质的都算"。模型没分开的（点一下选上一大块）用"圈出来"。</div>';
+        h += seg('by', [['mat', '同样材质的都算'], ['piece', '只要点到的零件']], by[r] || defBy(r));
       } else {
-        h += '<div class="trow-tip">' + (/^win/.test(r) ? '点一下车窗玻璃，里外重合的几层一起加进来' : '点车上的一块，它所在的整个部件（门板、内饰、把手、里外几层玻璃）一起加进来') +
-          '，再点一次一起去掉；已经在别的项里的不动。只要一块就选"只要点到的零件"；模型没分开的用"圈出来"。</div>';
-        h += seg('by', [['part', /^win/.test(r) ? '连同里外几层' : '整个部件'], ['piece', '只要点到的零件']], by[r] || 'part');
+        h += '<div class="trow-tip">默认只加点到的那一块，再点一次去掉；已经在别的项里的不动。想让门板、内饰、把手、里外几层玻璃一起加进来，就切"' + (/^win/.test(r) ? '连同里外几层' : '整个部件') + '"；模型没分开的用"圈出来"。</div>';
+        h += seg('by', [['part', /^win/.test(r) ? '连同里外几层' : '整个部件'], ['piece', '只要点到的零件']], by[r] || defBy(r));
       }
     } else if (tool === 'paint') {
       h += '<div class="trow-tip">' + (selMode === 'smart' ? '点一下选中一整块（沿着相连的面往外扩，到板件的缝、棱为止），再点一次那块去掉。选多了（门缝只画在贴图上的模型会连成一大片）就把"范围"调小，或者用画笔一点点涂。' : selMode === 'rotate' ? '一根手指拖动转车，选好角度再接着圈。' : '按在车上拖是涂（只涂看得见的面），按在车外面拖是转车；两根手指缩放、拖动，双击车外面回到看全车。') + '</div>';
@@ -1249,6 +1253,7 @@
       return;
     }
     if (a === 'by') { by[r] = v; render(); return; }
+    if (a === 'pieceAll') { pieceAll = !pieceAll; by = {}; render(); return; }
     if (a === 'pmode') { selMode = v; D3Sel.mode(v); render(); return; }
     if (a === 'selUndo') { D3Sel.undo(); return; }
     if (a === 'selClear') { D3Sel.clear(); return; }

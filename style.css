@@ -554,3 +554,6 @@ button.tfold.open::before { transform: rotate(90deg); }
 .busy-split .set-lb small { display: block; opacity: .7; font-weight: 400; margin-top: 2px; }
 .busy-split .acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .busy-split .trow-tip { font-size: 12px; opacity: .75; margin-top: 8px; line-height: 1.5; }
+
+/* 层级分组的组行：只展开、不整组选 */
+.tpick.grp { opacity: .62; cursor: default; }

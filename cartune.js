@@ -25,7 +25,7 @@
   var PI = Math.PI;
   // 每一项：名字、类别（mat 材质类 / light 灯 / part 会动的 / wheels / hide）、点零件默认按材质还是按零件、镜头角度 [方位, 俯视]（0 正对车头、π/2 左边、π 车尾）、和车机怎么联动
   var ROLES = {
-    paint: { name: '车漆', kind: 'mat', by: 'piece', look: [0.7, 0.25], desc: '设置里换车漆颜色、质感，换的就是这些。默认按零件点选：车上每一块都能单独加进来，也能切"同样材质的都算"；打开"任意零件都能上漆"后，轮毂、卡钳、玻璃、灯罩也能单独刷成车漆。' },
+    paint: { name: '车漆', kind: 'mat', by: 'piece', look: [0.7, 0.25], desc: '设置里换车漆颜色、质感，换的就是这些。每块零件单独点选、互不连带：轮毂、卡钳、玻璃、灯罩也都能单独刷成车漆。' },
     rim: { name: '轮毂', kind: 'mat', by: 'piece', look: [1.2, 0.08], desc: '设置里换轮毂颜色，换的就是这些。' },
     caliper: { name: '刹车卡钳', kind: 'mat', by: 'piece', look: [1.2, 0.08], desc: '设置里换卡钳颜色，换的就是这些。' },
     glass: { name: '车窗玻璃', kind: 'mat', by: 'mat', look: [0.8, 0.3], desc: '换成深色半透明的玻璃（也可以保留模型原来的）。' },
@@ -156,6 +156,25 @@
     });
     return c;
   }
+  /** 把自动识别按材质记的归属展开成逐零件（cfg.pick），清空 cfg.mats：
+      点一个车窗就只选这一块，不会把用同一个玻璃材质的其他车窗一起带上；导出到车机也是逐零件 */
+  function flattenMats() {
+    var d = d3(), changed = false;
+    if (!d || !cfg) return false;
+    Object.keys(cfg.mats || {}).forEach(function (r) {
+      var ms = cfg.mats[r] || [];
+      if (!ms.length) return;
+      var pick = cfg.pick[r] = cfg.pick[r] || [];
+      d.meshes.forEach(function (m) {
+        var mid = m.userData.mid;
+        if (pick.indexOf(mid) >= 0) return;
+        if ((m.userData.mats || []).some(function (x) { return ms.indexOf(x) >= 0; })) pick.push(mid);
+      });
+      cfg.mats[r] = [];
+      changed = true;
+    });
+    return changed;
+  }
   /** 改了朝向 / 车长：配置里按原来位置写死的坐标（W70）作废，改成按外框自动算 */
   function freeGeometry() {
     if (!cfg.coords && !cfg.box) return;
@@ -173,7 +192,9 @@
     S.close();
     if (window.D3DebugPanel) D3DebugPanel.close();
     if (window.D3CarInfo) D3CarInfo.close();
-    saved = clone(m.cfg); cfg = normalize(clone(m.cfg)); // 车牌、贴纸改了直接交给车（不重建），车上的配置会跟着变：取消要用进来时的副本 page = null; tests = {}; userOff = {}; zoom = 1; dirty = false; folds = {}; flashing = null;
+    // 车牌、贴纸改了直接交给车（不重建），车上的配置会跟着变：取消要用进来时的副本
+    saved = clone(m.cfg); cfg = normalize(clone(m.cfg)); var flat = flattenMats();
+    page = null; tests = {}; userOff = {}; zoom = 1; dirty = false; folds = {}; flashing = null;
     syncCP();
     tool = 'pick'; by = {}; origBuf = m.rec.buf; selN = 0; undos = []; redos = []; sliding = false;
     on = true;
@@ -183,6 +204,7 @@
     D3.lock(true);
     c.edit(true);
     render(true);
+    if (flat) rebuild(); // 材质级展开成逐零件后，预览也立刻按逐零件重建
     syncUndo();
   }
   function close() {
@@ -306,11 +328,11 @@
     pon: '车牌', pstyle: '车牌', pkey: '车牌', pback: '车牌', pclr: '车牌', pauto: '车牌', pw: '车牌', pAt: '车牌位置', pang: '车牌角度', phsl: '车牌颜色',
     pivO: '铰链位置', pivU: '铰链位置', pivF: '铰链位置', pivReset: '铰链位置', glow: '发光质感', bm: '路面光束', bon: '路面光束', bshape: '路面光束', blobe: '路面光束',
     bfollow: '光束颜色', bcolor: '光束颜色', borrow: '借灯打转向' }; // 选上对称的另一边、跳到哪一组不在这：自己记 / 不改配置
-  var pieceAll = true; // 所有项默认都直接选零件（点哪块加哪块）；关掉后回到各自原来的默认：材质类按同样材质、门和车窗这类按整个部件
-  /** 这一项默认按什么选：开着"都直接选零件"就是零件；关掉后材质类看 ROLES 里的 by，会动的部件按整个部件 */
-  function defBy(r) { return pieceAll ? 'piece' : (isMat(r) ? (ROLES[r].by || 'piece') : 'part'); }
-  function byMat(r) { return isMat(r) && (by[r] || defBy(r)) === 'mat'; }
-  /** 点车上：材质类按材质（或者按零件）、别的按零件，加进这一项 / 再点去掉 */
+  var treeMode = false; // 列表默认把所有零件平铺成单独一行；打开后按层级分组看，组行也只能展开、不会整组选
+  /** 点选永远是严格单零件：不按材质、不按整个部件、不按节点组连带 */
+  function defBy(r) { return 'piece'; }
+  function byMat(r) { return false; }
+  /** 点车上：只加 / 减点到的那一块，绝不连带别的零件 */
   function picked(h) {
     if (!on) return;
     if (!h) { D3.toast('没点到车'); return; }
@@ -323,20 +345,11 @@
       setTimeout(mark, 900);
       return;
     }
-    var added, label = h.name ? short(h.name) : '';
-    if (byMat(page)) { if (h.mat === undefined) return; remember('点零件'); added = toggleMat(page, h.mat); }
-    else {
-      var g = wholeBy(page) ? partOf(page, h.mid) : { mids: [h.mid] };
-      remember('点零件');
-      added = !g.mids.every(function (id) { return inRole(page, id); });
-      g.mids.forEach(function (id) { setMesh(page, id, added); });
-      if (g.mids.length > 1) { // 一下选了好几块：闪一下告诉你选了哪些
-        label = g.name ? short(g.name) + '（' + g.mids.length + ' 块）' : /^win/.test(page) ? '里外 ' + g.mids.length + ' 层' : label + ' 等 ' + g.mids.length + ' 块';
-        flashing = { mids: g.mids, at: Date.now() };
-        car().flash(g.mids);
-      }
-    }
-    var also = added && isLamp(page) ? alsoLamps(h.mid, page, byMat(page) ? h.mat : undefined) : '';
+    var label = h.name ? short(h.name) : '';
+    remember('点零件');
+    var added = !inRole(page, h.mid);
+    setMesh(page, h.mid, added);
+    var also = added && isLamp(page) ? alsoLamps(h.mid, page) : '';
     D3.toast((added ? '加到「' : '从「') + NAME[page] + (added ? '」' : '」里去掉') + (label ? '：' + label : '') + (also ? '（也还是「' + also + '」）' : ''), also ? 2600 : 1800);
     render(); mark(); // 高亮马上跟上（零件编号不变，不用等重建）
     rebuild();
@@ -350,7 +363,7 @@
   // 除非和点到的这块原来在同一项（认错了，整个挪过来）；车轮不带卡钳（卡钳不跟着转）
   var SIDE = { doorFL: 1, doorRL: 1, winFL: 1, winRL: 1, doorFR: -1, doorRR: -1, winFR: -1, winRR: -1 }; // 左边是 +x
   var SPAN = { doorFL: 0.4, doorFR: 0.4, doorRL: 0.4, doorRR: 0.4, hood: 0.45, trunk: 0.45, sunroof: 0.5, sunshade: 0.5, chargePort: 0.15, wheels: 0.35 }; // 前后最长占车长多少
-  function wholeBy(r) { return !isMat(r) && (by[r] || defBy(r)) === 'part'; }
+  function wholeBy(r) { return false; }
   function pathOf(n, mid) { // 层级里从根到这块的路
     if (n.mid === mid) return [n];
     if (n.mids.indexOf(mid) < 0) return [];
@@ -428,11 +441,7 @@
   function midsOf(r) {
     var d = d3();
     if (!d || !r) return [];
-    if (isMat(r)) {
-      var ids = cfg.mats[r] || [], out = (cfg.pick[r] || []).slice();
-      d.meshes.forEach(function (m) { if ((m.userData.mats || []).some(function (x) { return ids.indexOf(x) >= 0; }) && out.indexOf(m.userData.mid) < 0) out.push(m.userData.mid); });
-      return out;
-    }
+    if (isMat(r)) return (cfg.pick[r] || []).slice(); // 严格按零件：不再按材质把别的零件一起带进来
     if (r === 'hide' || r === 'remove') return [];
     if (r === 'wheels') return cfg.parts.wheels || [];
     return (cfg.parts[r] && cfg.parts[r].meshes) || [];
@@ -665,7 +674,7 @@
         sub: n + ' 个零件' + (m.map ? ' · 带贴图' : '') + (other ? ' · 在「' + other + '」' : '') + (also ? ' · 也是「' + also + '」' : '') };
     });
   }
-  /** 按零件：车模自己的节点层级排成树（只套了一层壳的往里走一层）；展开的才列下一层 */
+  /** 按零件：默认把每个零件平铺成单独一行，点一行只选这一块；打开 treeMode 按层级分组看，组行只用来展开、不会整组选 */
   function nodeItems(r) {
     var d = d3(), out = [];
     if (!d || !d.tree) return out;
@@ -674,9 +683,15 @@
       var x = inner(n0), n = x.n, k = n.mids.filter(function (mid) { return inRole(r, mid); }).length, other = k ? '' : owners(n.mids[0], r);
       var also = isLamp(r) && n.mid >= 0 ? alsoLamps(n.mid, r) : '';
       var mats = n.mid >= 0 ? (d.meshes[n.mid].userData.mats || []).map(function (id) { return d.mats[id].name; }).filter(Boolean) : [];
-      out.push({ mids: n.mids, key: n.key, label: x.name || (n.mid >= 0 ? '零件 ' + (n.mid + 1) : '没有名字的一组'), named: !!x.name, depth: depth,
-        fold: n.kids.length ? !!folds[n.key] : undefined, state: k === n.mids.length ? 'on' : k ? 'some' : '',
+      var group = n.mid < 0 && n.mids.length > 1;
+      out.push({ mids: group ? [] : n.mids, key: n.key, label: x.name || (n.mid >= 0 ? '零件 ' + (n.mid + 1) : '没有名字的一组'), named: !!x.name, depth: treeMode ? depth : 0,
+        groupOnly: !!(treeMode && group),
+        fold: n.kids.length ? !!folds[n.key] : undefined, state: group ? '' : (k === n.mids.length ? 'on' : k ? 'some' : ''),
         sub: (n.kids.length ? n.mids.length + ' 个零件' : mats.slice(0, 2).join('、') + (mats.length > 2 ? '…' : '')) + (other ? ' · 在「' + other + '」' : '') + (also ? ' · 也是「' + also + '」' : '') });
+      if (!treeMode) { // 全部平铺：组往下走到每一个叶子零件，叶子各自单行可选
+        if (n.kids.length) n.kids.forEach(function (c) { add(c, 0); });
+        return;
+      }
       if (n.kids.length && folds[n.key]) n.kids.forEach(function (c) { add(c, depth + 1); });
     }
     // 圈出来拆的零件挂在场景最顶层（原有零件的编号才不变）：列表里放在车模自己的零件后面，不让它们把车模那一层挤成要展开的一组
@@ -726,6 +741,7 @@
   }
   /** 列表里点了一项：材质整类、一组零件整组放进 / 拿出这一项，车上闪 3 下 */
   function choose(x) {
+    if (x.groupOnly) return; // 组行只用来展开，不整组选
     var d = d3(), added, mids;
     remember('从列表选');
     if (x.mat !== undefined) {
@@ -748,8 +764,10 @@
     return '<div class="tlist">' + items.map(function (x, i) {
       return '<div class="titem' + (x.state ? ' ' + x.state : '') + '" style="padding-left:' + (x.depth * 0.3).toFixed(2) + 'rem">' +
         (x.fold === undefined ? '<i class="tfold"></i>' : '<button type="button" class="tfold' + (x.fold ? ' open' : '') + '" data-a="fold" data-i="' + i + '" aria-label="展开"></button>') +
-        '<button type="button" class="tpick" data-a="item" data-i="' + i + '">' + (x.color ? '<i class="tsw" style="background:' + x.color + '"></i>' : '') +
-        '<em class="tnm"><span>' + esc(x.label) + '</span>' + (x.sub ? '<small>' + esc(x.sub) + '</small>' : '') + '</em><b class="tck"></b></button></div>';
+        (x.groupOnly
+          ? '<span class="tpick grp"><em class="tnm"><span>' + esc(x.label) + '</span>' + (x.sub ? '<small>' + esc(x.sub) + '</small>' : '') + '</em></span>'
+          : '<button type="button" class="tpick" data-a="item" data-i="' + i + '">' + (x.color ? '<i class="tsw" style="background:' + x.color + '"></i>' : '') +
+            '<em class="tnm"><span>' + esc(x.label) + '</span>' + (x.sub ? '<small>' + esc(x.sub) + '</small>' : '') + '</em><b class="tck"></b></button>') + '</div>';
     }).join('') + '</div>';
   }
   /** 两指 / 滚轮缩放了：远近滑块跟着动 */
@@ -862,7 +880,8 @@
     var h = '<div class="tsum">' + summary() + '</div>';
     h += '<div class="tjump">' + GROUPS.map(function (g, i) { return '<button type="button" class="act" data-a="jump" data-v="' + i + '">' + g[0] + '</button>'; }).join('') + '</div>';
     h += '<div class="set-group">选零件的办法</div>';
-    h += sw('pieceAll', '所有项都直接选零件', pieceAll, '开着：点哪块就加哪块（每一项里还能单独切回"同样材质""整个部件"）；关掉：材质类按同样材质、门和车窗这类按整个部件');
+    h += '<div class="trow-tip">每个零件都单独可选：点车上的一块、或在列表里点一行，都只加 / 减这一块，不会连带同样材质的其他零件。模型里几块粘在一起的，用「圈出来」切开。</div>';
+    h += sw('treeMode', '零件列表按层级分组', treeMode, '关着：所有零件平铺成一行行，逐个单独选；开着：按车模层级展开浏览，组行只用来展开、不会整组选');
     h += '<div class="set-group">摆放</div>';
     h += '<div class="set-row col"><span class="set-lb">车头方向<small>车头不朝前就转一下</small></span><div class="acts"><button type="button" class="act" data-a="rot90">转 90°</button><button type="button" class="act" data-a="rot180">掉头</button></div></div>';
     h += '<div class="set-row col"><span class="set-lb">车身朝上<small>车躺着、倒扣着就点到它立起来</small></span><div class="acts"><button type="button" class="act" data-a="rotX">前后翻 90°</button><button type="button" class="act" data-a="rotZ">左右翻 90°</button></div></div>';
@@ -1066,17 +1085,8 @@
     if (R.kind === 'light' && !pair && n) h += '<div class="acts"><button type="button" class="act" data-a="mirrorSelf">选上对称的另一边</button></div>' +
       '<div class="trow-tip">选好了一边的灯，点这个把车身另一边对称的那盏也加进来（整块没分开的按对称的位置拆出来）。</div>';
     h += seg('tool', [['pick', '点零件'], ['paint', '圈出来'], ['list', '从列表选']], tool);
-    if (tool === 'pick' && r === 'remove') {
-      h += '<div class="trow-tip">点车上不想要的零件加进来（默认只加点到的那一块），再点一次去掉。导出时这些零件会真正从模型里删掉。删错了在这里去掉就行。</div>';
-      h += seg('by', [['piece', '只要点到的零件'], ['part', '整个部件']], by[r] || defBy(r));
-    } else if (tool === 'pick') {
-      if (isMat(r)) {
-        h += '<div class="trow-tip">点车上的零件加进来，再点一次去掉。默认只加点到的那一块；想整块材质一起刷就切"同样材质的都算"。模型没分开的（点一下选上一大块）用"圈出来"。</div>';
-        h += seg('by', [['mat', '同样材质的都算'], ['piece', '只要点到的零件']], by[r] || defBy(r));
-      } else {
-        h += '<div class="trow-tip">默认只加点到的那一块，再点一次去掉；已经在别的项里的不动。想让门板、内饰、把手、里外几层玻璃一起加进来，就切"' + (/^win/.test(r) ? '连同里外几层' : '整个部件') + '"；模型没分开的用"圈出来"。</div>';
-        h += seg('by', [['part', /^win/.test(r) ? '连同里外几层' : '整个部件'], ['piece', '只要点到的零件']], by[r] || defBy(r));
-      }
+    if (tool === 'pick') {
+      h += '<div class="trow-tip">' + (r === 'remove' ? '点车上不想要的零件加进来（只加点到的那一块），再点一次去掉。导出时这些零件会真正从模型里删掉。删错了在这里去掉就行。' : '只加点到的那一块，再点一次去掉；同样材质的其他零件不会跟着选，已经在别的项里的也不动。模型里几块粘在一起的，用「圈出来」切开。') + '</div>';
     } else if (tool === 'paint') {
       h += '<div class="trow-tip">' + (selMode === 'smart' ? '点一下选中一整块（沿着相连的面往外扩，到板件的缝、棱为止），再点一次那块去掉。选多了（门缝只画在贴图上的模型会连成一大片）就把"范围"调小，或者用画笔一点点涂。' : selMode === 'rotate' ? '一根手指拖动转车，选好角度再接着圈。' : '按在车上拖是涂（只涂看得见的面），按在车外面拖是转车；两根手指缩放、拖动，双击车外面回到看全车。') + '</div>';
       h += seg('pmode', [['smart', '智能点选'], ['brush', '画笔'], ['erase', '橡皮'], ['rotate', '转车']], selMode);
@@ -1088,7 +1098,7 @@
     } else h += list(r);
     // 这一项的选项
     if (r === 'paint') o += sw('keepPaintMap', '保留原来的车漆贴图', !!cfg.keepPaintMap, '车漆上有图案、拉花时打开');
-    if (r === 'paint') o += '<div class="trow-tip">车上任何零件都能单独刷成车漆（包括轮毂、卡钳、玻璃、灯罩）：默认"只要点到的零件"，点一下加进来、再点一下去掉；想整块材质一起刷就切"同样材质的都算"。选上后跟设置里的全局车漆颜色、质感联动。</div>';
+    if (r === 'paint') o += '<div class="trow-tip">车上任何零件都能单独刷成车漆（包括轮毂、卡钳、玻璃、灯罩）：点一下加进来、再点一下去掉，每块独立，不会连带其他零件。选上后跟设置里的全局车漆颜色、质感联动。</div>';
     if (r === 'paint' && !n) o += '<div class="trow-tip">车漆不自动认（认错一块就把车弄花），车身用的是车模自己的材质。要在设置里换车漆颜色，在车身上点一下选上；车身是贴图或顶点色画的，选上后会盖掉原来的颜色和图案。</div>';
     if (isCP(r)) {
       var ci = cpIdx(r), cp = cpList()[ci] || {}, cur = cp.color || CP_BALLS[0], fin = cp.finish || 'preset';
@@ -1260,7 +1270,7 @@
       return;
     }
     if (a === 'by') { by[r] = v; render(); return; }
-    if (a === 'pieceAll') { pieceAll = !pieceAll; by = {}; render(); return; }
+    if (a === 'treeMode') { treeMode = !treeMode; folds = {}; render(); return; }
     if (a === 'pmode') { selMode = v; D3Sel.mode(v); render(); return; }
     if (a === 'selUndo') { D3Sel.undo(); return; }
     if (a === 'selClear') { D3Sel.clear(); return; }
